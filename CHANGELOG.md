@@ -489,3 +489,8 @@ Run live in the built-in browser on the signed-in consumer login, "Start a new A
 - The First / Middle / Last name boxes are split from the bill's name (the name filed); when the bill and the Aadhaar have the same words in another order (bills print the surname first), the Aadhaar's order is used.
 - The vendor's phone (`SOLARA_PORTAL_PHONE`) goes in every phone box on Jan Samarth, Maha Digital Loans and the Site Feasibility Report; login pages and Jan Samarth's step that checks the mobile registered on PM Surya Ghar keep the customer's.
 - The company's stamp and signature come with the install (`company_sign.png` beside the program, or `SOLARA_COMPANY_SIGN`): on every agreement until another is uploaded.
+
+## The compulsory boxes are the portal's own, 29 Nov
+- The loan boxes marked compulsory are exactly the ones the loan pages star. Dropped: "current address same as above" and "add a co-applicant" (no star; the portal answers both itself). Added: Project Cost, the Aadhaar number, and the PAN that step 3 asks only above Rs 2,00,000.
+- Changing the loan amount redraws Details, so the PAN star appears and goes as the amount crosses Rs 2,00,000.
+- Not changed, for the record: PM Surya Ghar stars Gender and District, which Solara fills from the Aadhaar QR and the bill but does not insist on.

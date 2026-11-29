@@ -684,9 +684,13 @@ async function loadReg(cid) {
 
 const REG_REQ = ['name', 'mobile', 'consumer_no', 'kw'];
 // "Bank loan needed? Yes" makes everything the loan pages ask compulsory: Save waits until it is all there
-const REG_LOAN_REQ = ['first_name', 'last_name', 'loan_amount', 'annual_income', 'net_income', 'occupation', 'own_contribution', 'collateral', 'address_same',
-  'house_ownership', 'co_applicant', 'landmark', 'taluka', 'village', 'bank_account', 'ifsc', 'account_type'];
-const regReq = d => d.loan_required === 'Yes' ? [...REG_REQ, ...REG_LOAN_REQ] : REG_REQ;
+// exactly the boxes the loan pages mark with a star (docs/JANSAMARTH_FIELDS.md, read from the live pages). "Current
+// address same as above" and "Add a co-applicant" carry no star: the portal answers both itself, so they stay optional.
+const REG_LOAN_REQ = ['first_name', 'last_name', 'aadhaar', 'loan_amount', 'annual_income', 'net_income', 'occupation', 'rts_cost', 'own_contribution', 'collateral',
+  'house_ownership', 'landmark', 'taluka', 'village', 'bank_account', 'ifsc', 'account_type'];
+const regReq = d => d.loan_required !== 'Yes' ? REG_REQ
+  // step 3 asks the PAN only above Rs 2,00,000
+  : [...REG_REQ, ...REG_LOAN_REQ, ...(+String(d.loan_amount || '').replace(/[^\d.]/g, '') > 200000 ? ['pan'] : [])];
 const REG_LATER = ['account_holder', 'account_no', 'ifsc', 'passbook_unread'];
 const regMin = s => s == null ? '' : `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 
@@ -849,7 +853,7 @@ async function regAutosave(el) {
     const g = await api('/registration/' + cid, { method: 'PUT', body: { [el.dataset.r]: el.value } });
     if (S.regCid !== cid) return;
     S.regData = g; el.dataset.shown = el.value;
-    if (el.dataset.r === 'loan_required') { render(); return; }
+    if (el.dataset.r === 'loan_required' || el.dataset.r === 'loan_amount') { render(); return; }   // both change which boxes are compulsory
     const d = $('#regDrafts'); if (d) d.innerHTML = regDrafts(g);
     if (st) st.textContent = 'Saved ✓';
   } catch (err) { if (st) st.textContent = 'Not saved'; toast(err.message, true); }
