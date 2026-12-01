@@ -687,7 +687,7 @@ const REG_REQ = ['name', 'mobile', 'consumer_no', 'kw'];
 // exactly the boxes the loan pages mark with a star (docs/JANSAMARTH_FIELDS.md, read from the live pages). "Current
 // address same as above" and "Add a co-applicant" carry no star: the portal answers both itself, so they stay optional.
 const REG_LOAN_REQ = ['first_name', 'last_name', 'aadhaar', 'loan_amount', 'annual_income', 'net_income', 'occupation', 'rts_cost', 'own_contribution', 'collateral',
-  'house_ownership', 'landmark', 'taluka', 'village', 'bank_account', 'ifsc', 'account_type'];
+  'house_ownership', 'landmark', 'district', 'taluka', 'village', 'bank_account', 'ifsc', 'account_type'];
 const regReq = d => d.loan_required !== 'Yes' ? REG_REQ
   // step 3 asks the PAN only above Rs 2,00,000
   : [...REG_REQ, ...REG_LOAN_REQ, ...(+String(d.loan_amount || '').replace(/[^\d.]/g, '') > 200000 ? ['pan'] : [])];

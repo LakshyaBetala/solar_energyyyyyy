@@ -67,7 +67,8 @@ CASES = [  # label as the helper reads it, the page's text, is it the customer's
     ("own contribution", LOAN, False, "own_contribution"), ("house ownership", LOAN, False, "house_ownership"),
     ("if collateral is required by the processing bank at a later stage would you be willing to provide the same", LOAN, False, "collateral"),
     ("is current address same as above address", LOAN, False, "address_same"), ("do you want to add a co applicant", LOAN, False, "co_applicant"),
-    ("sub district", LOAN, False, "taluka"), ("village", LOAN, False, "village"), ("premise no street name", LOAN, False, UNKNOWN),
+    ("sub district", LOAN, False, "taluka"), ("village", LOAN, False, "village"),
+    ("premise no street name", LOAN, False, "address"), ("house no", LOAN, False, "address"), ("co applicant premise no street name", LOAN, False, UNKNOWN),
 ]
 
 RUN = """([table, cases]) => {

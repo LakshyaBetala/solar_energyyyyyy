@@ -117,6 +117,7 @@
     [/\bdistrict\b/, 'district'],
     [/\bstate\b/, 'state'],
     [/pin ?code|pincode|postal code/, 'pin'],
+    [/premise (no|number)|street name|house (no|number)|flat (no|number)|plot (no|number)/, 'address'],   // Jan Samarth: "Premise No.& Street Name"
     [/address/, 'address'],
     [/name of (the )?vendor|vendor name|registered vendor|select vendor/, 'vendor'],
     [/name as per aadhaar/, 'aadhaar_name'],

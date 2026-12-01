@@ -494,3 +494,8 @@ Run live in the built-in browser on the signed-in consumer login, "Start a new A
 - The loan boxes marked compulsory are exactly the ones the loan pages star. Dropped: "current address same as above" and "add a co-applicant" (no star; the portal answers both itself). Added: Project Cost, the Aadhaar number, and the PAN that step 3 asks only above Rs 2,00,000.
 - Changing the loan amount redraws Details, so the PAN star appears and goes as the amount crosses Rs 2,00,000.
 - Not changed, for the record: PM Surya Ghar stars Gender and District, which Solara fills from the Aadhaar QR and the bill but does not insist on.
+
+## Every starred Jan Samarth box fills, 1 Dec
+- "Premise No.& Street Name" (starred on step 5) had no rule, so the one box Solara could fill from the record was left for the owner. It now takes the customer's address; a co-applicant's own is still left alone.
+- District joins the loan's compulsory boxes: Jan Samarth stars it, and it was empty on the portal in the owner's screenshots.
+- All 28 boxes Jan Samarth stars across its six steps now have a value behind them.
