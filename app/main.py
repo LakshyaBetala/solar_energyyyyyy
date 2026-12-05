@@ -7,7 +7,7 @@ from fastapi.responses import (JSONResponse, StreamingResponse, FileResponse, HT
                                RedirectResponse, Response)
 from fastapi.staticfiles import StaticFiles
 from . import (db, drafts, extract, exports, docs_gen, portal, discom, vault, backup, closeout, esign, valid,
-               msedcl, pmsg, registration, intake, filing, field, tracker, dcr, jansamarth, upkeep, kpi,
+               msedcl, pmsg, registration, intake, filing, field, tracker, dcr, jansamarth, upkeep, kpi, formats,
                reset as resetmod)
 from .agent import runner
 from .config import clean, single_owner, HELPER_DIR, DATA, WEB, SHOTS, DOCS, ROLES, HEADLESS_DEFAULT, PORTAL_URL, portals, live, region, is_local
@@ -703,7 +703,7 @@ def closeout_get(cid: str, user=Depends(current)):
             "capacity": closeout.capacity(d), "serial_count": len(closeout.serials(d)),
             "consumer_signature": bool(closeout.signature("consumer", cid)),
             "vendor_signature": bool(closeout.signature("vendor")), "requests": reqs, "portals": portals(),
-            "choices": closeout.CHOICES}
+            "choices": closeout.CHOICES, "forms": formats.state(cid)}
 
 
 CLOSEOUT_RULES = {"aadhaar_last4": valid.aadhaar_any, "mobile": valid.mobile, "rts_cost": valid.cost,
@@ -792,6 +792,26 @@ def closeout_file(cid: str, key: str, user=Depends(current)):
     db.audit(user["username"], user["role"], "Viewed close-out document", cid, key)
     return Response(vault.read(p), media_type="application/pdf",
                     headers={"Cache-Control": "private", "Content-Disposition": f'inline; filename="{p.name}"'})
+
+
+@app.get("/api/closeout/{cid}/form/{key}")
+def closeout_form(cid: str, key: str, fmt: str = "", user=Depends(need("operator"))):
+    """The client's own WCR or QC form, filled for this customer: Word, or PDF with fmt=pdf. A form with a
+    detail missing is refused: it must not go to MSEDCL with a blank in it."""
+    if key not in formats.FORMS:
+        raise HTTPException(404, "unknown form")
+    try:
+        blob, empty = formats.make(_cid(cid), key)
+        if empty:
+            raise HTTPException(400, "fill these in first: " + ", ".join(sorted({formats.label(e) for e in empty})))
+        ext, mime = "docx", "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+        if fmt == "pdf":
+            blob, ext, mime = drafts.docx_to_pdf(blob, keep=False), "pdf", "application/pdf"   # prints the full Aadhaar: never cached
+    except (FileNotFoundError, ValueError) as ex:
+        raise HTTPException(400, str(ex))
+    db.audit(user["username"], user["role"], f"Made the client's {key.upper()} form", cid, ext)
+    return Response(blob, media_type=mime, headers={"Cache-Control": "private, no-store",
+                    "Content-Disposition": f'attachment; filename="{key.upper()}_{cid}.{ext}"'})
 
 
 @app.post("/api/signature/vendor")
@@ -1369,13 +1389,7 @@ async def copilot_lookup(consumer_no: str = "", app_no: str = "", cid: str = "",
                                                   ("customer_approved", "agreement_approved_at"))}}
 
 
-def _aadhaar_full(d):
-    """The customer's Aadhaar number as Solara keeps it (encrypted), for the helper to type on the portal."""
-    try:
-        n = vault.unseal(d["aadhaar_enc"]) if d.get("aadhaar_enc") else None
-    except Exception:
-        return None
-    return n if n and n[-4:] == str(d.get("aadhaar_last4") or "") else None   # a replaced card: its old number is not filed
+_aadhaar_full = closeout.aadhaar_full
 
 
 def _bank_full(d):
