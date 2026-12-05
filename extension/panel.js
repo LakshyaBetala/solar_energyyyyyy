@@ -30,6 +30,10 @@
     COPIES.set(cid, { t: Date.now(), data }); return data; };
   const fresh = cid => { const x = COPIES.get(cid); return x && Date.now() - x.t < 20000 ? x.data : null; };
   const forgetCopies = () => COPIES.clear();
+  // details saved in Solara: forget every copy and fill the open screen again (only empty boxes; what was typed stays)
+  try { chrome.storage.onChanged.addListener(ch => { if (!ch.saved || !ch.saved.newValue) return;
+    COPIES.clear(); try { Object.keys(sessionStorage).filter(k => k.startsWith('solaraCache:')).forEach(k => sessionStorage.removeItem(k)); } catch (e) { /* skip */ }
+    setTimeout(() => { try { screensDone.clear(); rescanSoon(50); } catch (e) { /* not ready yet */ } }, 300); }); } catch (e) { /* skip */ }
   try { Object.keys(sessionStorage).filter(k => k.startsWith('solaraCache:')).forEach(k => sessionStorage.removeItem(k)); } catch (e) { /* skip */ }   // what an older helper left in the page's storage
   const esc = s => String(s ?? '').replace(/[&<>"]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]));
   const norm = s => String(s ?? '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
@@ -88,6 +92,7 @@
     [/\bbank\b|ifsc|lender/, null, pg => /jan ?samarth|loan/.test(pg) && !ownAccountStep()],
     [/account (no|number)/, 'bank_account', () => ownAccountStep()],   // the customer's own account, kept encrypted in Solara
     [/account (no|number)/, null, /bank|ifsc|jan ?samarth|loan/],               // anywhere else on a loan: the person's
+    [/vendor (contact|phone|mobile)|vendor phone/, 'vendor_phone'],   // the installer's number, never the customer's
     [/mobile|phone/, 'mobile'],
     [/e ?mail/, 'email'],
     [/type of location|location type/, 'location_type'],   // Urban / Rural
@@ -104,6 +109,8 @@
     [/subsidy scheme|name of scheme/, 'scheme'],
     [/type of location|location type/, 'location_type'],
     [/phase/, 'phase'],
+    [/if any existing|existing (solar|installed)|already installed/, null],   // an earlier plant's capacity: not Solara's to say
+    [/proposed (solar )?(rts |rooftop )?(plant )?capacity|(solar|rooftop) plant capacity/, 'capacity'],   // \"Proposed Solar Plant Capacity (kWp)\": the kW in Solara, not a module's Wp
     [/(capacity|rating).*inverter|inverter.*(capacity|rating)/, 'inverter_kw'],
     [/quantity of (solar )?inverter|(no|number) of inverters?/, 'inverter_qty'],
     [/manufacturer of (solar )?inverter|inverter (make|manufacturer)/, 'inverter_make'],
@@ -122,7 +129,7 @@
     [/name as per aadhaar/, 'aadhaar_name'],
     // Jan Samarth's Applicant Details ask the name in three boxes (letters only); Solara splits the name as on the Aadhaar
     [/\bfirst name\b|\bgiven name\b/, 'first_name'], [/\bmiddle name\b/, 'middle_name'], [/\blast name\b|\bsurname\b|\bfamily name\b/, 'last_name'],
-    [/(applicant|consumer|customer|full|beneficiary|borrower) name|^name(?! of\b)|^name of (the )?(applicant|consumer|customer|beneficiary|borrower)\b/, 'name'],   // "name of <anything else>" is not the customer's name
+    [/(applicant|consumer|customer|full|beneficiary|borrower) name|^(enter |please enter )?name(?! of\b)|name as per (the )?(electricity )?bill|^name of (the )?(applicant|consumer|customer|beneficiary|borrower)\b/, 'name'],   // "name of <anything else>" is not the customer's name
     [/shadow free roof area|roof area/, 'roof_area'],
     [/sanctioned|connected load/, 'sanctioned_load'],
     [/capacity|\bk ?wp\b/, 'capacity'],                              // "Proposed kWp", read as "k wp"
@@ -360,7 +367,7 @@
   const isOwner = () => document.documentElement.dataset.solaraOwner === ME;
   const sleep = ms => new Promise((r, no) => setTimeout(() => isOwner() ? r() : no(new Error('replaced by a newer copy')), ms));   // an older copy stops mid-run
   // how fast it works: instant = no animation, fast (default) = quick, smooth = slow and easy to follow
-  const PACES = { instant: { char: 0, step: 30, settle: 300, poll: 40 }, fast: { char: 6, step: 110, settle: 650, poll: 60 }, smooth: { char: 28, step: 450, settle: 1800, poll: 150 } };
+  const PACES = { instant: { char: 0, step: 30, settle: 300, poll: 40 }, fast: { char: 45, step: 550, settle: 1600, poll: 90 }, smooth: { char: 90, step: 1000, settle: 2600, poll: 150 } };   // the owner: "fill it slowly, like a person, with loading time"
   const PACE = { ...PACES.fast };
   let TRUSTED = {};   // "<site><path>|<first heading>" -> when the owner first pressed Fill on that screen
   store.get({ trustedScreens: {} }).then(v => { TRUSTED = v.trustedScreens || {}; });
@@ -382,7 +389,8 @@
   const isLocked = box => box.matches('.p-disabled, .disable-input, [aria-disabled=true]') ||
     !!box.closest('.p-disabled, .disable-input') || box.querySelector('[aria-disabled=true]') !== null;
   // still showing its placeholder ("Select State"): nothing chosen yet, by anyone
-  const isEmpty = el => !!boxOf(el).querySelector('.p-placeholder, .mat-select-placeholder, .ng-placeholder') ||
+  const isEmpty = el => !!boxOf(el).querySelector('.p-placeholder, .mat-select-placeholder, .mat-mdc-select-placeholder, .ng-placeholder') ||
+    boxOf(el).matches('.mat-mdc-select-empty, .mat-select-empty') ||
     /^(select|choose|--)/i.test(boxOf(el).innerText.trim());
   let lastCands = [];   // the choices the last pick saw, for the fallback popup
   const optName = o => (o.getAttribute('aria-label') || o.innerText || '').trim();
@@ -392,10 +400,25 @@
     if (isLocked(box)) return false;
     // the list above may still be fading out (PrimeNG animates the close); its options must not be read as this one's
     for (let i = 0; i < 30 && [...document.querySelectorAll(OPTS)].some(visible); i++) await sleep(PACE.poll);
-    box.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    const opener = box.querySelector('.mat-mdc-select-trigger, .mat-select-trigger') || box;   // a Material select listens on its trigger
+    opener.dispatchEvent(new MouseEvent('click', { bubbles: true }));
     let opts = [];
     for (let i = 0; i < 50 && !opts.length; i++) { await sleep(PACE.poll); opts = [...document.querySelectorAll(OPTS)].filter(visible); }
     lastCands = opts.map(optName).filter(n => n && !/^no (results|records|data)/i.test(n));
+    // a list with its own "Search..." box (Jan Samarth's Occupation, State, District): type the value there slowly, as a
+    // person would, let the list narrow, then pick from what is left
+    const search = mode !== 'list' && want && [...document.querySelectorAll('.cdk-overlay-pane input, .mat-select-search-input, .p-dropdown-filter, .p-select-filter, .ng-dropdown-panel input, [role=listbox] input, input[placeholder^="Search" i]')]
+      .find(i => visible(i) && !panel.contains(i) && !i.closest(OURS_SEL) && i !== el);
+    if (search) {
+      search.focus(); search.select && search.select(); document.execCommand('delete');
+      for (const ch of String(value)) {
+        search.focus();
+        if (!document.execCommand('insertText', false, ch)) { setVal(search, search.value + ch); }
+        await sleep(Math.max(90, PACE.char || 0));
+      }
+      await sleep(Math.max(500, PACE.settle / 2));
+      for (let i = 0; i < 20; i++) { opts = [...document.querySelectorAll(OPTS)].filter(visible); if (opts.length) break; await sleep(PACE.poll); }
+    }
     if (mode === 'list') {   // only read the choices, then close the list again
       if ([...document.querySelectorAll(OPTS)].some(visible)) box.dispatchEvent(new MouseEvent('click', { bubbles: true }));
       return lastCands;
@@ -905,6 +928,10 @@
     all.forEach((r, i) => { if (r.disabled) return; const k = r.name || (r.closest('[role=radiogroup]') || {}).id || 'g' + i; if (!by.has(k)) by.set(k, []); by.get(k).push(r); });
     return [...by.values()].map(rs => {
       let q = '', p = rs[0].closest('[role=radiogroup],fieldset,.p-field,.form-group,.field,.col,div');
+      for (let i = 0, p2 = rs[0].closest('[role=radiogroup],mat-radio-group') || rs[0].parentElement; i < 5 && p2 && !q; i++, p2 = p2.parentElement) {
+        let t = p2.innerText || ''; rs.forEach(r => { const o = radioText(r); if (o) t = t.split(o).join(' '); });
+        t = t.replace(/\s+/g, ' ').trim(); if (t.length > 8 && t.length < 260) q = t;
+      }
       for (let i = 0; i < 5 && p && !q; i++, p = p.parentElement) {
         const l = [...p.querySelectorAll('label,legend,h5,h6,.p-field > span')].find(e => !rs.some(r => e.contains(r)) && !rs.some(r => radioText(r) === (e.innerText || '').trim()) && (e.innerText || '').trim().length > 6);
         if (l) q = l.innerText.trim();
@@ -960,11 +987,28 @@
     el.scrollIntoView({ block: 'center', behavior: PACE.char > 10 ? 'smooth' : 'auto' }); el.focus && el.focus();
     const amount = /^\d{4,}(\.\d+)?$/.test(v) && /amount|income|cost|contribution|price|\binr\b|rupee/.test(labelOf(el)), same = () => el.value.replace(/[^\d.]/g, '') === v;
     if (PACE.char && v.length <= 24 && !amount) for (let i = 1; i < v.length; i++) { setVal(el, v.slice(0, i)); await sleep(PACE.char); }
-    const ok = setVal(el, v); if (!amount || same()) return ok;
-    await sleep(150); if (same()) return ok;
-    setVal(el, Number(v).toLocaleString('en-IN')); await sleep(150); if (same()) return true;   // as the box writes it: 2,25,000
-    el.focus(); el.select && el.select(); document.execCommand('insertText', false, v);   // as if typed in one go
-    return true;
+    if (amount) return typeAmount(el, v, same);
+    return setVal(el, v);
+  }
+  // An amount box that writes Indian commas as you type (Jan Samarth: 178000 -> 1,78,000). Putting the whole number in at
+  // once lets the box's formatter move the caret and keep only "1". So it is typed like a person: one digit at a time,
+  // the caret at the end each time, a short pause for the box to reformat, then checked; on a mismatch cleared and typed again.
+  async function typeAmount(el, v, same) {
+    const end = () => { try { const n = el.value.length; el.setSelectionRange(n, n); } catch (e) { /* number box */ } };
+    for (let attempt = 1; attempt <= 3; attempt++) {
+      el.focus(); el.select && el.select();
+      document.execCommand('delete'); if (el.value) setVal(el, '');
+      await sleep(120);
+      for (const ch of v) {
+        el.focus(); end();
+        if (!document.execCommand('insertText', false, ch)) setVal(el, el.value + ch);   // as a key press: the box's own input handler runs
+        await sleep(Math.max(70, PACE.char || 0));
+      }
+      el.dispatchEvent(new Event('change', { bubbles: true })); el.blur && el.blur();
+      await sleep(250);
+      if (same()) return true;
+    }
+    return false;   // still not right after three tries: the tile says "not accepted" and the person types it
   }
 
   // ---------- the fallback popup at the bottom ----------
@@ -1123,7 +1167,9 @@
     fetch: { find: 'button,[role=button]', text: /^\s*fetch\s+details\s*$/i },
     forward: { find: 'button,[role=button],input[type=submit]', text: /^\s*(save\s*(&|and)\s*continue|upload\s*(&|and)?\s*(continue)?|next|submit(\s+application)?)\s*$/i },
   };
+  const profileOpen = () => [...document.querySelectorAll('.p-dialog,[role=dialog],.modal,mat-dialog-container')].some(d => visible(d) && !panel.contains(d) && /my profile|complete your profile/i.test((d.innerText || '').slice(0, 200)));
   function openApplyCard(kind) {
+    if (profileOpen()) return false;   // the profile first; Apply only after the person has saved it
     const spec = PRESS[kind], seenKey = 'solaraPress:' + kind + (kind === 'fetch' ? '' : ':' + location.href);
     if (!spec || Date.now() - (+sessionStorage.getItem(seenKey) || 0) < (kind === 'fetch' ? 600000 : 1e12)) return false;   // Fetch is rate-limited by the portal: once, never because the URL changed
     if (spec.needs && !spec.needs.test(scope().innerText)) return false;
@@ -1253,7 +1299,7 @@
   const handled = new WeakSet();   // dialog nodes already run: a node is never run twice, however often the page re-renders around it
   async function startModalFlow(force) {
     if (!isOwner()) return;
-    const d = startModal(); if (!d || pbActive) return;
+    const d = startModal(); if (!d || pbActive || profileOpen()) return;   // the profile first
     if (handled.has(d) && !force) return;
     if (pbDone && !force) return;
     if (!force && Date.now() - pbLastRun < 20000) return;   // never in a loop
@@ -1496,6 +1542,7 @@
 
   // fixed words of each screen of the portal: a screen is "known" only when most of its words are on the page
   const SCREENS = [
+    ['My Profile', [/my profile|complete your profile/i, /communication address/i, /pin ?code/i, /\bdistrict\b/i, /\bemail\b/i]],   // consumer portal, first after login
     ['Financial details', [/complete your financial details/i, /gross annual income/i, /net annual income/i]],   // Jan Samarth
     ['Details of Applicant', [/details of applicant/i, /name as per electricity bill/i, /\bgender\b/i, /type of location/i, /pin ?code/i]],
     ['Electricity Distribution Company Details', [/electricity distribution company details/i, /consumer (account )?(no|number)|ca no/i]],
@@ -1725,7 +1772,8 @@
     fill.addEventListener('click', e => { if (e.isTrusted) trustScreen(); });
     ISL.actions.fillOne = k => fillOne(c, k);
     // Sure of this screen? Then it is filled by itself (below). New to the helper: what matches is shown, Fill now fills it.
-    const sure = !!known || !!TRUSTED[screenKey()] || (PORTAL_SITE && !strangers.length);
+    // on the government portals every box Solara knows is filled by itself; boxes it does not know are left and listed
+    const sure = !!known || !!TRUSTED[screenKey()] || PORTAL_SITE;
     if (MODE === 'manual' || !sure) {   // show every value this screen can take; nothing is filled until the person presses
       ISL.cust = { name: c.name, id: c.customer_id }; ISL.steps = [];
       const keys = [...customs.map(x => [x.key, shown(x.el)]), ...plan.filter(p => p.key && has(c.values[p.key]) && !p.el.value).map(p => [p.key, tileName(p)]), ...radios.filter(g => has(c.values[g.key]) && !g.rs.some(r => r.checked)).map(g => [g.key, g.q]), ...(certBox(root) && !certBox(root).checked ? [['certify', 'Equipment certification']] : [])];
@@ -1794,8 +1842,10 @@
           const ours = el.dataset.solaraFor && el.dataset.solaraFor !== c.customer_id && el.value === el.dataset.solaraVal;   // typed by the helper for another customer
           const chosen = !ours && (el.tagName === 'SELECT' ? el.value !== '' && !/^\s*(select|--|choose)/i.test(el.selectedOptions[0]?.text || '')
             : el.value && !zeroish(el.value));
-          if (ours) setVal(el, '');
-          if (chosen || el.dataset.solaraHuman) { if (!p.kept) { p.kept = true; kept += 1; } continue; }
+          // the portal's own guess at a name part (Jan Samarth puts the whole Aadhaar name, "Shankar Shingade", in First Name) is replaced
+          const prefill = chosen && /^(first|middle|last)_name$/.test(key) && !el.dataset.solaraHuman && norm(el.value) !== norm(v);
+          if (ours || prefill) setVal(el, '');
+          if ((chosen && !prefill) || el.dataset.solaraHuman) { if (!p.kept) { p.kept = true; kept += 1; } continue; }
           if (key === 'consumer_no' && !el.value) { tip('The portal needs a moment. The consumer number is next…', 'busy', 0, stepNo / total); await sleep(PACE.settle); }   // let the portal settle after the dropdowns
           if (!total || stepNo < total) { stepNo += 1; tip(`Filling ${esc(label)} (${stepNo} of ${total})`, 'busy', 0, (stepNo - 1) / total); }
           tileSet(key, 'doing');
@@ -2201,7 +2251,7 @@
       if (!(await recalled()) && sc.name !== 'Upload Agreement' && !openRowApp()) return;   // the Upload Agreement dialog names its own customer
       screensDone.add(sig);
       if (MODE === 'manual') { await scan(); return; }
-      const quick = sc.name === 'Financial details';   // two amount boxes: no waiting
+      const quick = sc.name === 'Financial details' || sc.name === 'My Profile';   // two amount boxes: no waiting
       ISL.phase = 'filling'; tip(quick ? `Found <b>${esc(sc.name)}</b>. Filling…` : `Found <b>${esc(sc.name)}</b>. Filling in 2 seconds…`, 'busy', 0, 0.05);
       await sleep(quick ? 250 : 2000);
       if (!screenOf(document.body)) { screensDone.delete(sig); return; }

@@ -49,6 +49,9 @@ async function api(path, opts = {}) {
   const txt = await r.text();
   let data; try { data = txt ? JSON.parse(txt) : null; } catch { data = txt; }
   if (!r.ok) { const err = new Error((data && data.detail) || r.statusText); err.status = r.status; err.data = data; throw err; }
+  // a customer's details saved: the Chrome helper fills the open portal page again with what is now on file
+  const saved = (opts.method === 'PUT' || opts.method === 'POST') && path.match(/^\/(registration|closeout|filing)\/([A-Z]{2}-\d{3,6})\b/);
+  if (saved) window.postMessage({ solara: 'saved', cid: saved[2] }, location.origin);
   return data;
 }
 
@@ -757,7 +760,7 @@ async function loadReg(cid) {
 const REG_REQ = ['name', 'mobile', 'consumer_no', 'kw'];
 // "Bank loan needed? Yes" makes everything the loan pages ask compulsory: Save waits until it is all there
 const REG_LOAN_REQ = ['first_name', 'last_name', 'loan_amount', 'annual_income', 'net_income', 'occupation', 'own_contribution', 'collateral', 'address_same',
-  'house_ownership', 'co_applicant', 'landmark', 'taluka', 'village', 'bank_account', 'ifsc', 'account_type'];
+  'house_ownership', 'co_applicant', 'taluka', 'village', 'bank_account', 'ifsc', 'account_type'];
 const regReq = d => d.loan_required === 'Yes' ? [...REG_REQ, ...REG_LOAN_REQ] : REG_REQ;
 const REG_LATER = ['account_holder', 'account_no', 'ifsc', 'passbook_unread'];
 const regMin = s => s == null ? '' : `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
@@ -1045,7 +1048,7 @@ VIEWS.reg = () => {
   const rest = g.fields.filter(f => !flagged.includes(f));
   const allSec = !g.fields.length ? '' : regFold('regAll', 'Everything Solara read', `${rest.length} values from the documents`,
     `<div class="rgflags">${rest.map(fieldRow).join('')}</div>`, false);
-  const det = REG_FIELDS.map(([k, label]) => [k, label, { name: c.name, mobile: d.mobile, email: d.email, consumer_no: c.consumer_no, place: c.place, kw: c.kw,
+  const det = REG_FIELDS.map(([k, label]) => [k, label, { name: c.name, mobile: v.mobile || d.mobile, email: d.email || v.email, consumer_no: c.consumer_no, place: c.place, kw: c.kw,
     rts_cost: d.rts_cost, district: d.district, pan: d.pan, gender: d.gender || v.gender, location_type: d.location_type, residence_category: d.residence_category || v.category, lat: d.lat, lng: d.lng, ulb: d.ulb, taluka: d.taluka, panchayat: d.panchayat, roof_load_ok: d.roof_load_ok, shadow_free: d.shadow_free, roof_free_area: d.roof_free_area, loan_amount: d.loan_amount, annual_income: d.annual_income, net_income: d.net_income, permissible_kw: d.permissible_kw || v.permissible_kw, site_visited: d.site_visited, sfr_visitor: d.sfr_visitor, sfr_visitor_phone: d.sfr_visitor_phone, loan_required: d.loan_required, first_name: d.first_name || v.first_name, middle_name: d.middle_name || v.middle_name, last_name: d.last_name || v.last_name, jansamarth_id: d.jansamarth_id, occupation: d.occupation, own_contribution: d.own_contribution || v.own_contribution, collateral: d.collateral, address_same: d.address_same, house_ownership: d.house_ownership, co_applicant: d.co_applicant || v.co_applicant, landmark: d.landmark, village: d.village, ifsc: d.ifsc || v.ifsc, account_type: d.account_type || v.account_type, bank_account: d.bank_account_last4 ? 'XXXX' + d.bank_account_last4 : '', aadhaar: d.aadhaar_full ? d.aadhaar_full.replace(/(\d{4})(?=\d)/g, '$1 ') : d.aadhaar_last4 ? `XXXX XXXX ${d.aadhaar_last4}` : '' }[k]]);
   const req = regReq(d), missing = det.filter(([k, , val]) => req.includes(k) && !val).length + (g.customer_sign ? 0 : 1);
   const detSec = regFold('regDetails', 'Details for the portal', missing ? `${missing} missing` : 'complete',
@@ -1122,7 +1125,10 @@ async function regAct(act) {
   if (act === 'docs') return go('#regDocs');
   if (act === 'check') { const el = go('#regRead .fld.review input'); if (el) el.focus(); return; }
   if (act === 'details') { go('#regDetails'); const m = $$('#regDetails input').find(i => !i.value); if (m) m.focus(); return; }
-  if (act === 'register') { window.open(g.portals.pmsg, '_blank'); toast('On the portal, the Solara panel (bottom right) fills the form. You type the OTP and press Submit.'); return; }
+  if (act === 'register') {   // the helper is told who this is for, so the portal page starts with this customer chosen
+    window.postMessage({ solara: 'pick', cid: g.customer.id }, location.origin);
+    window.open('https://consumer.pmsuryaghar.gov.in/consumer/#/login', '_blank');
+    toast(`Opening the consumer login for ${g.customer.name}. The helper fills the mobile number; you type the CAPTCHA and the OTP.`); return; }
   if (act === 'accept') {
     modal('Accept in vendor login', 'On the portal: vendor login → Vendor Consent → Approve this customer. Then mark it here.',
       `<div class="hint">${esc(g.customer.name)} · application ${esc(g.customer.application_no)}</div>`,

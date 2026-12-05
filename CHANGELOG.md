@@ -489,3 +489,39 @@ Run live in the built-in browser on the signed-in consumer login, "Start a new A
 - The First / Middle / Last name boxes are split from the bill's name (the name filed); when the bill and the Aadhaar have the same words in another order (bills print the surname first), the Aadhaar's order is used.
 - The vendor's phone (`SOLARA_PORTAL_PHONE`) goes in every phone box on Jan Samarth, Maha Digital Loans and the Site Feasibility Report; login pages and Jan Samarth's step that checks the mobile registered on PM Surya Ghar keep the customer's.
 - The company's stamp and signature come with the install (`company_sign.png` beside the program, or `SOLARA_COMPANY_SIGN`): on every agreement until another is uploaded.
+
+## Company stamp by default; My Profile first
+- The company signature is `company_stamp.jpeg` in the Solara folder (or `SOLARA_COMPANY_STAMP`): taken in by itself, never asked for, again whenever the file changes. Kept in its own colours with only the white paper made see-through (the signature-photo cleaner dropped the stamp's light lettering). The file is gitignored.
+- Consumer portal, first screen after login: the extension recognises "My Profile" and fills name, email, communication address, state, district and PIN at once from Solara. It does not press Save, and it does not open "Apply for Solar Rooftop" while the profile box is open: the person saves the profile, then Apply follows.
+- Email defaults to `SOLARA_DEFAULT_EMAIL` (.env) when the customer has none, so the portal's email boxes (My Profile and the rest) are filled with the company inbox.
+- Details: Landmark is optional even when a bank loan is needed (it was compulsory for Save).
+- Details shows the default email (solarsea25@gmail.com) in the Email box when the customer has none; saving keeps it.
+
+## Consumer login from Solara
+- Mobile: a full number first. When the bill prints it part-hidden (98xxxxxx64), the mobile read from the Aadhaar is used for the login and the forms; a typed number still wins.
+- "Register on PM Surya Ghar" opens the real consumer login and tells the Chrome helper which customer it is for (through `connect.js` on Solara's page), so the helper starts with that customer chosen: it fills the mobile number, you type the CAPTCHA and OTP, then it carries on.
+
+## Live, one owner; mobile from the Aadhaar; saved details reach the portal
+- Demo accounts removed (r.deshmukh, s.kale, a.more). `.env` now has `SOLARA_MODE=live` and `SOLARA_SINGLE_OWNER=1`: no sign-in on this computer, no demo data, real portal links, and the demo reset is switched off. The Chrome helper's keys moved to the owner, so it keeps working.
+- Data restored: running the test suite earlier called the demo reset, which emptied the saved details (closeout), customer signatures and portal status of SS-2001 to SS-2004. Restored from the 11:20 backup (documents on disk were untouched). In live mode the reset refuses, so the tests cannot do this again.
+- Mobile: the Aadhaar's number first, everywhere (Details, the login, the forms); the one on file or the bill's only when the Aadhaar prints none.
+- Saving a customer in Solara tells the Chrome helper (`connect.js`), which drops its copies and fills the open portal screen again with what is now on file (empty boxes only).
+- The popup after the consumer login is "Complete Your Profile": recognised like "My Profile", filled at once (name, email, address, state, district, PIN), and the Apply steps wait while it is open. Before, Apply opened behind it and its State/District step ran inside the profile box.
+- District: when neither the bill nor the Aadhaar gives one, a Pune PIN (411xxx, 4120xx-4124xx) gives Pune.
+
+## Labels checked against every real page the helper has seen
+- Ran every field label from the real pages (`data/layouts`, 28 pages: PM Surya Ghar consumer/vendor, Jan Samarth) through the rules. Fixed:
+  - "Proposed Solar Plant Capacity (kWp)" read "kWp" as a module wattage: it now takes the capacity (kW) from Details.
+  - "Capacity of Solar Plant (if any existing installed) kWp" was given the module wattage: now left alone.
+  - Jan Samarth "Vendor Contact / Vendor Phone No" took the customer's mobile: now the vendor's number (`SOLARA_VENDOR_PHONE`, else the site visitor's).
+  - "Enter Name / Name as per electricity bill" matched nothing: now the customer's name.
+- Rules test: 124 checks, including these.
+- Amount boxes that write Indian commas as you type (Jan Samarth: 178000 -> 1,78,000) are typed like a person: one digit at a time with the caret at the end, a pause for the box to reformat, then checked; cleared and typed again up to three times. Before, putting the whole number in at once left only "1". Tested against a formatter that also throws the caret back after the first digit.
+
+## Jan Samarth applicant page: names, search dropdowns, a steadier pace
+- First / Middle / Last Name: the portal puts its own guess in First Name (the whole Aadhaar name, "Shankar Shingade"); a name part that differs from Solara's split is now replaced (SHANKAR / BANDU / SHINGADE). Anything a person typed is still kept.
+- Dropdowns with their own "Search..." box (Occupation, State, District): the value is typed into the search box a letter at a time, the list narrows, then the match is picked.
+- On the government portals every box Solara knows is filled by itself; unknown boxes no longer hold the rest back behind "Fill now".
+- Pace: the default is now steady, like a person (typing ~45 ms a letter, about half a second between boxes, ~1.6 s for the page to settle); "Slow" is slower still.
+- Jan Samarth's dropdowns are Angular Material selects: the helper now sees them as empty (the `mat-mdc-select` placeholder), opens them from their trigger, types into the list's Search box and picks the match (Occupation, State, District, House Ownership).
+- Yes/No questions written as plain text above the buttons (Jan Samarth's collateral and "add a co-applicant") are read from the nearest words around the buttons first, then from a label further up; they are answered from Details (collateral, co_applicant). The Site Feasibility questions still read the same.

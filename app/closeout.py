@@ -515,6 +515,7 @@ def doc_hash(key, cid):
 # ------------------------------- signatures -------------------------------
 def signature(role, cid=None):
     if role == "vendor":
+        company_stamp()
         got = db.one("SELECT * FROM signatures WHERE role='vendor' ORDER BY id DESC")
         if got:
             return got
@@ -529,6 +530,38 @@ def signature(role, cid=None):
         return None
     # "consumer": signed by the customer on their own phone; "consumer_upload": a photo of their signature
     return db.one("SELECT * FROM signatures WHERE role=? AND customer_id=? ORDER BY id DESC", (role, cid))
+
+
+def company_stamp():
+    """The company's stamp and signature kept beside the program (company_stamp.jpeg/.jpg/.png in the Solara folder,
+    or SOLARA_COMPANY_STAMP). It is the company signature by default, never asked for: taken in once, and again
+    whenever the file changes. A signature set later in Solara still wins until the file changes."""
+    import hashlib as _h, os, sys
+    from pathlib import Path
+    from .config import ROOT
+    here = Path(sys.executable).parent if getattr(sys, "frozen", False) else ROOT
+    env = os.environ.get("SOLARA_COMPANY_STAMP")
+    f = next((p for p in ([Path(env)] if env else []) + [here / n for n in ("company_stamp.jpeg", "company_stamp.jpg", "company_stamp.png")] if p.is_file()), None)
+    if not f:
+        return
+    raw = f.read_bytes()
+    sha = _h.sha256(raw).hexdigest()
+    mark = DATA / "company_stamp.sha"
+    if mark.is_file() and mark.read_text().strip() == sha:
+        return
+    kind = "png" if raw[:4] == b"\x89PNG" else "jpeg"
+    # a stamp is light blue print: kept in its own colours, only the white paper made see-through
+    # (the signature-photo cleaner judges ink by darkness and would drop the stamp's lettering)
+    im = Image.open(io.BytesIO(png_from_upload(f"data:image/{kind};base64," + base64.b64encode(raw).decode()))).convert("RGB")
+    out = im.convert("RGBA")
+    out.putalpha(im.convert("L").point(lambda v: 0 if v > 225 else min(255, (240 - v) * 4)))
+    buf = io.BytesIO()
+    out.save(buf, "PNG")
+    png = buf.getvalue()
+    save_signature("vendor", png, vendor()["name"])
+    mark.write_text(sha)
+    for r in db.q("SELECT customer_id FROM closeout"):
+        invalidate(r["customer_id"])
 
 
 def png_from_data_url(url):
