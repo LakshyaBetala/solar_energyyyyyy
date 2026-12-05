@@ -30,6 +30,8 @@ FIELDS = [  # key, label, group
     ("agreement_date", "Agreement date", "References"),
     ("install_date", "Installation date", "References"),
     ("rts_cost", "Total cost of installation, incl. taxes (Rs)", "References"),
+    ("sanction_no", "MSEDCL sanction no.", "References"),
+    ("sanction_date", "MSEDCL sanction date", "References"),
     ("mobile", "Customer mobile", "Connection"),
     ("email", "Customer email", "Connection"),
     ("district", "District", "Connection"),
@@ -77,6 +79,7 @@ FIELDS = [  # key, label, group
     ("module_wp", "Wattage per module (Wp)", "Modules"),
     ("module_count", "No. of modules", "Modules"),
     ("module_serials", "Module serial numbers, one per line", "Modules"),
+    ("strings", "No. of strings", "Modules"),
     ("cell_maker", "Cell manufacturer", "Modules"),
     ("cell_invoice", "Cell GST invoice no.", "Modules"),
     ("warranty", "Warranty, product + performance (years)", "Modules"),
@@ -86,6 +89,10 @@ FIELDS = [  # key, label, group
     ("inverter_serial", "Inverter serial no.", "Inverter and meter"),
     ("inverter_year", "Inverter year of manufacture", "Inverter and meter"),
     ("meter_serial", "Generation meter serial no.", "Inverter and meter"),
+    ("meter_make", "Generation meter make", "Inverter and meter"),
+    ("meter_class", "Meter accuracy class", "Inverter and meter"),
+    ("meter_capacity", "Meter current rating (e.g. 5-30 A)", "Inverter and meter"),
+    ("meter_constant", "Meter constant (imp/kWh)", "Inverter and meter"),
     ("earthing_count", "No. of separate earthings", "Earthing and protection"),
     ("earth_ohm", "Earth resistance (ohm)", "Earthing and protection"),
     ("lightning_arrester", "Lightning arrester installed", "Earthing and protection"),
@@ -201,6 +208,16 @@ def mark(cid, user, **system):
 
 def serials(d):
     return [s for s in re.split(r"[\s,;]+", d.get("module_serials", "")) if s]
+
+
+def aadhaar_full(d):
+    """The customer's Aadhaar number as Solara keeps it (encrypted): for the helper to type on the portal,
+    and for the client's forms that print it."""
+    try:
+        n = vault.unseal(d["aadhaar_enc"]) if d.get("aadhaar_enc") else None
+    except Exception:
+        return None
+    return n if n and n[-4:] == str(d.get("aadhaar_last4") or "") else None   # a replaced card: its old number is not filed
 
 
 def capacity(d):

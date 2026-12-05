@@ -1170,6 +1170,18 @@ function coNext(g) { // the one thing to do next for this customer
   return ['', 'Done. All six are on MSEDCL'];
 }
 
+// The client's own Word forms (WCR bundle, QC report), filled from the saved details the way their Excel mail
+// merge fills them. Same tiles as Registration's agreement and quotation: what is missing is said in the tile.
+const coFormTile = (cid, f) => {
+  const why = !can('operator') ? 'Needs the operator role'
+    : !f.template ? `Put the client’s ${f.key.toUpperCase()} Word file in ${f.folder}`
+    : f.missing.length ? 'Missing: ' + f.missing.join(', ') : '';
+  const btn = (label, fmt, main) => why ? `<button class="btn${main ? '' : ' sm'}" disabled>${label}</button>`
+    : `<a class="btn${main ? '' : ' sm'}" data-coform href="/api/closeout/${esc(cid)}/form/${f.key}${fmt === 'pdf' ? '?fmt=pdf' : ''}" target="_blank" rel="noopener">${label}</a>`;
+  return `<div class="rgdoc${why ? ' off' : ''}"><div class="rgdoc-h"><b>${esc(f.title)}</b><span class="sub">${esc(f.line)}</span></div>
+    <p class="rgdoc-why${why ? '' : ' ok'}">${esc(why || 'Ready')}</p><div class="rgdoc-b">${btn('Download PDF', 'pdf', true)}${btn('Word', 'docx', false)}</div></div>`;
+};
+
 VIEWS.closeout = () => {
   const g = S.coData, list = S.co;
   if (!g) return list && !list.length ? `<div class="card">${EMPTY('Nothing to close out yet', 'A customer comes here once the installation is done.', '<button class="btn sm" data-view="inst">Go to Installation</button>')}</div>` : SKEL();
@@ -1225,6 +1237,10 @@ VIEWS.closeout = () => {
           <td class="sub">${x.signers.join(' + ') || '—'}</td><td>${pill(x.state)}</td>
           <td class="mono">${x.bytes ? `${Math.round(x.bytes / 1024)} KB` : '—'}</td>
           <td>${x.bytes ? `<a class="btn sm" href="/files/closeout/${c.id}/${x.key}.pdf" target="_blank">View</a>` : ''}</td></tr>`).join('')}</tbody></table></div></div>
+
+      ${g.forms ? `<div class="card"><div class="ch"><h3>Client’s forms</h3><span class="spacer"></span>
+        <span class="hint">Filled from the saved details, like the Excel mail merge</span></div>
+        <div class="cb"><div class="rgdocs" style="margin-top:0">${g.forms.map(f => coFormTile(c.id, f)).join('')}</div></div></div>` : ''}
 
       <div class="two">
         <div class="card"><div class="ch"><h3>Customer signature</h3><span class="spacer"></span>
@@ -1797,6 +1813,10 @@ document.addEventListener('click', e => {
   // a document is made from the saved details: changes still in the boxes are saved first
   if (e.target.closest('a[data-draft]') && $$('[data-r]').some(i => i.dataset.shown !== undefined && i.value !== i.dataset.shown)) {
     e.preventDefault(); $$('[data-r]').forEach(regAutosave); toast('Saving what you typed; click again in a moment.');
+  }
+  // the client's forms are made from the saved close-out details: unsaved changes would not be in them
+  if (e.target.closest('a[data-coform]') && S.coData && $$('[data-f]').some(i => i.value !== String(S.coData.data[i.dataset.f] ?? ''))) {
+    e.preventDefault(); toast('Save the details first: the form is made from what is saved.', true);
   }
 });
 document.addEventListener('click', async e => {

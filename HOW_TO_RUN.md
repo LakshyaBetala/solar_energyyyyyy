@@ -93,6 +93,22 @@ The helper fills the government portals for you.
 
 Both folders ship with the code. To use copies kept somewhere else, set `SOLARA_AGREEMENT_DIR` and `SOLARA_QUOTES_DIR` in `.env`.
 
+### The client's own close-out forms (WCR and QC)
+
+Solara fills the client's two Word forms, the way their Excel mail merge does:
+- **the WCR bundle:** Work Completion Report, guarantee, Aadhaar copy, Annexure-I, Proforma-A and the DCR declaration;
+- **the QC form:** MSEDCL's joint inspection report.
+
+1. Put the two Word files in `data\formats\`. A file whose name contains `WCR` is the WCR form; one whose name contains `QC` is the inspection form. These files are never committed: the WCR form carries a past customer's Aadhaar picture, which Solara always replaces.
+2. Open the customer in **Close-out**. Under **Client's forms**, each form has **Download PDF** and **Word**. The forms are made from the saved details, so press **Save** first. If a detail the form prints is missing, the tile lists it and the buttons stay off until it is filled in (sanction no. and date, meter make, class, rating and constant, no. of strings, and the others under "What was installed").
+3. Or, from a terminal, for one customer:
+
+   ```
+   python tools\make_forms.py SS-2042 --pdf
+   ```
+
+   The files land in `data\forms\SS-2042\`. Add `--blanks` to make a form with details missing, to check the layout only.
+
 ## 8. Using the portal
 
 - **Today:** what to do now, top line first.

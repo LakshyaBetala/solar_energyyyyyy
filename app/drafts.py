@@ -344,17 +344,28 @@ def can_pdf():
         return False
 
 
-def docx_to_pdf(blob):
-    """A Word file as PDF bytes, through Microsoft Word (Windows) or LibreOffice (anywhere). ValueError when neither is there."""
+def docx_to_pdf(blob, keep=True):
+    """A Word file as PDF bytes, through Microsoft Word (Windows) or LibreOffice (anywhere). ValueError when neither is there.
+    keep=False: nothing is left in the temp folder (for files that carry a customer's Aadhaar)."""
     import hashlib, shutil, subprocess, tempfile
     from pathlib import Path
     key = hashlib.sha256(blob).hexdigest()[:20]
     work = Path(tempfile.gettempdir()) / "solara_pdf"
     work.mkdir(exist_ok=True)
     src, out = work / f"{key}.docx", work / f"{key}.pdf"
-    if out.exists():
+    if keep and out.exists():
         return out.read_bytes()
     src.write_bytes(blob)
+    try:
+        return _convert(src, out, work)
+    finally:
+        if not keep:
+            src.unlink(missing_ok=True)
+            out.unlink(missing_ok=True)
+
+
+def _convert(src, out, work):
+    import shutil, subprocess
     soffice = shutil.which("soffice") or shutil.which("libreoffice")
     try:
         if soffice:
@@ -367,5 +378,5 @@ def docx_to_pdf(blob):
     except (subprocess.SubprocessError, OSError):
         pass
     if not out.exists():
-        raise ValueError("the quotation as a PDF needs Microsoft Word or LibreOffice on the Solara computer")
+        raise ValueError("a PDF from a Word file needs Microsoft Word or LibreOffice on the Solara computer")
     return out.read_bytes()

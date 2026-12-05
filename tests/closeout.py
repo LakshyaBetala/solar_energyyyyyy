@@ -8,7 +8,7 @@ limit, the GPS requirement, duplicate serials, the co-pilot API, the customer's 
 page in a phone-sized browser, and the extension attaching all six files on the MSEDCL
 sandbox. Resets the demo first and again at the end.
 """
-import asyncio, base64, io, json, re, sys, tempfile
+import asyncio, base64, io, json, re, sys, tempfile, zipfile
 from pathlib import Path
 import httpx
 from PIL import Image, ImageDraw
@@ -344,10 +344,40 @@ async def main_browser(key):
         await ctx.close()
 
 
+def main_forms():
+    """The client's own WCR form, downloaded from Close-out: refused while a detail it prints is missing."""
+    from app import formats
+    from tests.forms import form
+    op, viewer = client("r.deshmukh"), client("a.more")
+    tpl = formats.folder() / "WCR test form.docx"
+    tpl.unlink(missing_ok=True)
+    wcr = next(f for f in op.get(f"/api/closeout/{CID}").json()["forms"] if f["key"] == "wcr")
+    check("no WCR file in place: the tile says where to put it", not wcr["template"] and wcr["folder"], str(wcr))
+    tpl.parent.mkdir(parents=True, exist_ok=True)
+    tpl.write_bytes(form([["Name &lt;&lt;Name&gt;&gt;"], ["Sanction &lt;&lt;Sanction number&gt;&gt;"]], picture=False))
+    try:
+        op.put(f"/api/closeout/{CID}", json={"sanction_no": ""}).raise_for_status()
+        wcr = next(f for f in op.get(f"/api/closeout/{CID}").json()["forms"] if f["key"] == "wcr")
+        check("the WCR tile lists the sanction no. as missing", wcr["template"] and wcr["missing"] == ["MSEDCL sanction no."], str(wcr))
+        r = op.get(f"/api/closeout/{CID}/form/wcr")
+        check("downloading it then is refused, naming what to fill", r.status_code == 400 and "sanction no." in r.text, r.text[:120])
+        op.put(f"/api/closeout/{CID}", json={"sanction_no": "SAN-TEST-7"}).raise_for_status()
+        r = op.get(f"/api/closeout/{CID}/form/wcr")
+        body = zipfile.ZipFile(io.BytesIO(r.content)).read("word/document.xml").decode() if r.status_code == 200 else ""
+        check("once filled, the WCR downloads as a Word file with the details in it",
+              "SAN-TEST-7" in body and "&lt;&lt;" not in body and "WCR_SS-2042.docx" in r.headers.get("content-disposition", ""),
+              f"{r.status_code} {r.text[:80] if r.status_code != 200 else ''}")
+        check("a viewer cannot download a form (it prints the full Aadhaar)", viewer.get(f"/api/closeout/{CID}/form/wcr").status_code == 403)
+        check("an unknown form is not found", op.get(f"/api/closeout/{CID}/form/xyz").status_code == 404)
+    finally:
+        tpl.unlink(missing_ok=True)
+
+
 if __name__ == "__main__":
     asyncio.run(main_ui())
     k = main_http()
     asyncio.run(main_browser(k))
+    main_forms()
     print("\n  reset:", client("r.deshmukh").post("/api/demo/reset").json()["runnable"])
     print(f"\n  {len(PASS)} passed, {len(FAIL)} failed")
     for f in FAIL:
