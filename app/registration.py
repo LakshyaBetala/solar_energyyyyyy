@@ -139,7 +139,14 @@ def values(cid):
     rupee = lambda k: int(float(d[k])) if re.match(r"^\d+(\.\d+)?$", str(d.get(k) or "")) else None
     own = d.get("own_contribution") or (str(rupee("rts_cost") - rupee("loan_amount")) if rupee("rts_cost") and rupee("loan_amount") is not None
                                          and rupee("rts_cost") >= rupee("loan_amount") else None)   # project cost less the loan
-    return {**region(), "consumer_no": c["consumer_no"], "mobile": d.get("mobile"),
+    def full(m):
+        try:
+            return valid.mobile(m or "")
+        except ValueError:
+            return None
+    # the owner's rule: the mobile number is the Aadhaar's; the one on file only when the Aadhaar prints none
+    mobile = full(read(extract.PRETTY["aadhaar_mobile"])) or full(d.get("mobile")) or d.get("mobile")
+    return {**region(), "consumer_no": c["consumer_no"], "mobile": mobile,
             "gender": d.get("gender") or GENDER.get((read(extract.PRETTY["aadhaar_gender"]) or "").strip().upper()),
             "location_type": d.get("location_type") or None, "ulb": d.get("ulb") or None, "taluka": d.get("taluka") or None,
             "panchayat": d.get("panchayat") or None,
@@ -152,21 +159,20 @@ def values(cid):
             "co_applicant": d.get("co_applicant") or "No",   # almost always none; the row itself is never filled
             "permissible_kw": d.get("permissible_kw") or (f"{c['kw']:g}" if c["kw"] else None),
             "visitor_name": d.get("sfr_visitor") or os.environ.get("SOLARA_SITE_VISITOR_NAME") or vendor()["name"],
-            "visitor_phone": d.get("sfr_visitor_phone") or os.environ.get("SOLARA_SITE_VISITOR_PHONE") or os.environ.get("SOLARA_PORTAL_PHONE") or None,   # the vendor's own contact, from .env
-            "portal_phone": os.environ.get("SOLARA_PORTAL_PHONE") or None,   # the vendor's phone the loan sites and the site report give (not on login pages)
+            "visitor_phone": d.get("sfr_visitor_phone") or os.environ.get("SOLARA_SITE_VISITOR_PHONE") or None,   # the vendor's own contact, from .env
             "ifsc": ifsc or None, "bank_name": BANKS.get(ifsc[:4]), "account_holder": read(extract.PRETTY["account_holder"]),
             "account_type": d.get("account_type") or ("Savings" if ifsc else None),
-            "email": d.get("email"), "name": name, "address": c["address"], "pin": c["pin"],
-            "district": d.get("district"), "sanctioned_load": d.get("sanctioned_load"),
+            "email": d.get("email") or os.environ.get("SOLARA_DEFAULT_EMAIL") or None, "name": name, "address": c["address"], "pin": c["pin"],   # email: the company inbox unless the customer gave their own
+            "district": d.get("district") or ("Pune" if re.match(r"^(411|412[0-4])\d", str(c["pin"] or "")) else None),   # ponytail: Pune PINs only; add a PIN table if other districts come
+            "sanctioned_load": d.get("sanctioned_load"),
             "capacity": f"{c['kw']:g}" if c["kw"] else None,
             "category": d.get("residence_category") or valid.RESIDENCE_CATEGORIES[0],   # the portal's Category box; changeable in Solara
             "module_type": d.get("module_type") or os.environ.get("SOLARA_MODULE_TYPE", "Mono PERC (DCR)"),
-            "rts_cost": d.get("rts_cost"), "vendor": vendor()["name"],
+            "rts_cost": d.get("rts_cost"), "vendor": vendor()["name"], "vendor_phone": (re.sub(r"\D", "", vendor()["phone"] or "")[-10:] or os.environ.get("SOLARA_SITE_VISITOR_PHONE") or None),
             "application_no": c["application_no"], "lat": d.get("lat"), "lng": d.get("lng"),
             "aadhaar_name": c["aadhaar_name"], "pan": d.get("pan") or None,
             **name_parts(split_source(name, c["aadhaar_name"])),   # a loan form's First / Middle / Last name boxes: the bill's name first
             **{k: d[k] for k in NAME_PARTS if d.get(k)},   # unless typed in Details
-            "loan_email": os.environ.get("SOLARA_LOAN_EMAIL") or None,   # the email every loan application gives (the vendor's), from settings
             "dob": read(extract.PRETTY["aadhaar_dob"]),   # as the Aadhaar gives it; the helper writes it the way each form wants
             # milestone 2 forms: site feasibility, installation, DCR, loan
             **{k: d[k] for k in FILED if d.get(k)},  # only what was recorded: roof area is measured on site, never guessed

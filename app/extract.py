@@ -692,7 +692,8 @@ def apply_to_record(customer_id, only=None, overwrite=False):
         # the bill's mobile, as printed even when partly hidden (90xxxxxx32); else a full one on the Aadhaar; else N/A.
         # A full number already on file (typed by the owner: the OTP goes to it) is never replaced.
         bill_m = (read.get("bill_mobile") or "").replace(" ", "")
-        mob = checked(valid.mobile, "bill_mobile") or (bill_m if valid.mobile_masked(bill_m) else None)             or checked(valid.mobile, "aadhaar_mobile") or "N/A"
+        mob = (checked(valid.mobile, "aadhaar_mobile") or checked(valid.mobile, "bill_mobile")   # the Aadhaar's first (the owner's rule), then a full one on the bill
+               or (bill_m if valid.mobile_masked(bill_m) else None) or "N/A")
         try:
             have_full = bool(valid.mobile(d.get("mobile") or ""))
         except ValueError:
