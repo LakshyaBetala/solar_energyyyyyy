@@ -539,3 +539,8 @@ Run live in the built-in browser on the signed-in consumer login, "Start a new A
 - Where both branches had solved the same thing, the ui-ux one is kept, because it was tried on the live portals: the company stamp (`company_stamp.jpeg`, kept in its own colours), the vendor phone (`SOLARA_VENDOR_PHONE`) and the standing email (`SOLARA_DEFAULT_EMAIL`). The smart-panel copies of all three are gone, so there is one setting for each.
 - The compulsory loan boxes are the ui-ux list: Landmark is optional again, after it blocked Save on the owner's own run.
 - Amounts: the money-box guard from smart-panel with the digit-at-a-time typing from ui-ux.
+
+## The company stamp on the agreement, 7 Dec
+- The stamp photo is the whole round seal with its dead margin trimmed, so the lettering reads all the way round and nothing runs off the page.
+- It sits lower on the Sign line (4.2 lines below the row's baseline, never past the foot of the page), so the signature inside it lands on the Sign row and the company's name above stays readable.
+- Three tests that the merge broke: `tests/closeout.py` imported `tests.forms`, which a package of that name in site-packages shadows (now a sibling import, so the WCR and QC form checks run at all); the human-in-the-loop check now allows a Material select's own trigger, which opens a list to pick a value; and milestone2 accepts a page the helper filled by itself, where it used to wait for "Fill now".

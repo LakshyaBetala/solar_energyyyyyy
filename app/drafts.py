@@ -212,7 +212,10 @@ def agreement_pdf(name, address, when=None, cost=None, sign=None, vendor_sign=No
                 pm = fitz.Pixmap(img)
                 if c == 1:   # the company's stamp and signature: large, laid over its own name and address as on paper
                     h = min(size * 9, (col_end[c] - col_x[c]) * pm.height / pm.width)   # (see-through, so the words stay readable)
-                    w, bottom = h * pm.width / pm.height, base + size * 1.4
+                    # low enough that the signature inside the stamp lands on the Sign row and the company's
+                    # name above it stays readable; never past the foot of the page
+                    w = h * pm.width / pm.height
+                    bottom = min(base + size * 4.2, p4.rect.y1 - size)
                     p4.insert_image(fitz.Rect(col_x[c], bottom - h, col_x[c] + w, bottom), stream=img)
                     continue
                 w = min(size * 2.4 * pm.width / pm.height, col_end[c] - col_x[c])

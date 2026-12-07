@@ -347,7 +347,7 @@ async def main_browser(key):
 def main_forms():
     """The client's own WCR form, downloaded from Close-out: refused while a detail it prints is missing."""
     from app import formats
-    from tests.forms import form
+    from forms import form   # a sibling, like fixtures: a package named 'tests' in site-packages shadows this folder
     op, viewer = client("r.deshmukh"), client("a.more")
     tpl = formats.folder() / "WCR test form.docx"
     tpl.unlink(missing_ok=True)

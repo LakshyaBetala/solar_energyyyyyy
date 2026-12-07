@@ -109,25 +109,29 @@ async def panel_says(pg, text, timeout=25000):
 
 
 async def fill(pg):
+    # on a portal it knows the helper fills by itself: "Fill now" may never show, or be gone before we look
     try:
-        await pg.wait_for_selector("#solaraFill", timeout=25000)
+        await pg.wait_for_selector("#solaraFill, #solaraFilled", timeout=25000)
     except Exception:
         print("   panel was:", " | ".join((await pg.inner_text("#solaraPanel"))[:300].splitlines()))
         raise
-    await pg.click("#solaraFill")
+    if await pg.locator("#solaraFill").count():
+        await pg.click("#solaraFill")
     try:
         await pg.wait_for_selector("#solaraFilled", timeout=25000)
     except Exception:
         print("   after Fill the panel was:", " | ".join((await pg.inner_text("#solaraPanel"))[:400].splitlines()),
               "scans:", await pg.get_attribute("#solaraPanel", "data-scans"), "fill:", await pg.get_attribute("#solaraPanel", "data-fill"),
               "panels:", await pg.locator("#solaraPanel").count(), "url:", pg.url, "err:", await pg.get_attribute("#solaraPanel", "data-err"), "lastclick:", await pg.get_attribute("#solaraPanel", "data-lastclick"))
-        print("   hit test:", await pg.evaluate("(() => { const b = document.querySelector('#solaraFill').getBoundingClientRect(); const el = document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2); return [Math.round(b.x), Math.round(b.y), Math.round(b.width), Math.round(b.height), innerWidth, innerHeight, el && (el.id || el.tagName)]; })()"))
-        await pg.bring_to_front(); await pg.click("#solaraFill"); await pg.wait_for_timeout(3000)
+        print("   hit test:", await pg.evaluate("(() => { const f = document.querySelector('#solaraFill'); if (!f) return 'no Fill button'; const b = f.getBoundingClientRect(); const el = document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2); return [Math.round(b.x), Math.round(b.y), Math.round(b.width), Math.round(b.height), innerWidth, innerHeight, el && (el.id || el.tagName)]; })()"))
+        if await pg.locator("#solaraFill").count():
+            await pg.bring_to_front(); await pg.click("#solaraFill"); await pg.wait_for_timeout(3000)
         print("   second click:", await pg.get_attribute("#solaraPanel", "data-fill"), await pg.get_attribute("#solaraPanel", "data-lastclick"))
         await pg.evaluate("window.__md = 0; addEventListener('mousedown', () => window.__md++, true); addEventListener('pointerdown', () => window.__md += 10, true)")
         await pg.mouse.click(1259, 832); await pg.wait_for_timeout(500)
         print("   window saw mouse:", await pg.evaluate("window.__md"), "active:", await pg.evaluate("document.activeElement && (document.activeElement.id || document.activeElement.tagName)"))
-        await pg.locator("#solaraFill").dispatch_event("click"); await pg.wait_for_timeout(3000)
+        if await pg.locator("#solaraFill").count():
+            await pg.locator("#solaraFill").dispatch_event("click"); await pg.wait_for_timeout(3000)
         print("   synthetic click:", await pg.get_attribute("#solaraPanel", "data-fill"))
         await pg.screenshot(path=str(Path(tempfile.gettempdir()) / "m2_fail.png"))
         raise
