@@ -463,7 +463,7 @@ async def main():
               and got["br"] and got["it"] == "Solar Panels" and got["ss"].startswith("PM Surya Ghar"), str(got))
         check("the six panel numbers come in through Solara's Excel, read by the page into Panel Numbers",
               (await dcr.input_value("#pan")).split("\n") == SERIALS, await dcr.input_value("#pan"))
-        check("Quantity set after the Excel (which resets it) and its own Add pressed once: one item row of 6",
+        check("Quantity set after the Excel (assumed to reset it) and its own Add pressed once: one item row of 6",
               await dcr.locator("#items .itemRow").count() == 1 and "6" in await dcr.inner_text("#items .itemRow"))
         check("the contact person is the customer; the PO reference is left alone",
               await dcr.input_value("#ccp") == fx.NEW["billed_name"] and await dcr.input_value("#po") == "")

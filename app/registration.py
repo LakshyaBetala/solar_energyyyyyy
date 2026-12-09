@@ -566,7 +566,8 @@ def summary(cid):
     st = status(cid)
     return {"id": cid, "name": c["name"], "consumer_no": c["consumer_no"], "kw": c["kw"],
             "application_no": c["application_no"], "next": st["next"],
-            "done": sum(s["done"] for s in st["steps"]), "total": len(st["steps"])}
+            "done": sum(s["done"] for s in st["steps"]), "total": len(st["steps"]),
+            "past": c["stage"] not in PRE_STAGES}   # moved on to installation or later: listed, not in progress
 
 
 # What a status on the vendor's "My Application" list means for milestone 1. Read from the sandbox

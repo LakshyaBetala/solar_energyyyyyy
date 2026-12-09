@@ -116,8 +116,8 @@ def b2c(request: Request, error: str = "", cert: str = ""):
 <table id="items"><tr><th>Item</th><th>Quantity</th></tr></table>
 <p><button class="btn" id="btnDcr">Submit</button></p></form>
 <script>
-// as on the live portal (10 Dec 2026): the Excel is read into Panel Numbers at once, its box is cleared and the
-// quantity goes back to 0; Add puts the quantity in the item table
+// the live portal reads the Excel into Panel Numbers at once (seen 10 Dec 2026); that it clears the box, resets the
+// quantity to 0 and that Add makes an item row are assumed here, not yet confirmed on the live portal
 document.getElementById('xl').addEventListener('change', async ev => {{
   const f = ev.target.files[0]; if (!f) return;
   const fd = new FormData(); fd.append('excel', f);
@@ -134,7 +134,7 @@ document.getElementById('qtyAdd').addEventListener('click', () => {{
 
 @router.post("/b2c/excel")
 async def b2c_excel(request: Request, excel: UploadFile = File(...)):
-    """The page reads an uploaded Excel into Panel Numbers (column A from row 2), as the live portal does."""
+    """The page reads an uploaded Excel into Panel Numbers (column A from row 2), as the live portal was seen to."""
     if not authed(request):
         return Response(status_code=401)
     from openpyxl import load_workbook

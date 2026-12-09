@@ -1726,7 +1726,7 @@
       return hit && !(hit[2] === 'xlsx' && hasSerialBox) && { el, kind: hit[1], from: hit[2] };
     }).filter(Boolean);
     // "+ Add Serial Number" opens a row's serial box: tables whose first row's box is still closed
-    const inert = b => b.tagName === 'BUTTON' ? b.type === 'button' : b.tagName === 'INPUT' ? b.type === 'button' : /^(#|javascript:|$)/i.test(b.getAttribute('href') || '');
+    const inert = b => b.tagName === 'BUTTON' ? b.type === 'button' : b.tagName === 'INPUT' ? b.type === 'button' : /^(#|javascript:(void\(0\);?|;)?)?$/i.test(b.getAttribute('href') || '');
     const addSerial = t => [...t.querySelectorAll('button,a')].find(b => visible(b) && /add serial/i.test(b.innerText));
     const shut = [...root.querySelectorAll('table')].filter(t => addSerial(t) &&
       ![...t.querySelectorAll('textarea,input')].some(x => visible(x) && /serial/.test(labelOf(x))));
@@ -1968,13 +1968,16 @@
       const qtyP = step === 'dcr' && (plan.find(q => q.key === 'dcr_qty') ||
         [...root.querySelectorAll('input')].filter(visible).map(el => ({ el })).find(({ el }) => ruleFor(labelOf(el), page) === 'dcr_qty'));
       const lines = () => (dcrSerialBox ? dcrSerialBox.value : '').split(/\n/).filter(x => x.trim()).length;
+      if (step === 'dcr' && !qtyP) left.push('Quantity: box not found');
+      else if (qtyP && !has(c.values.dcr_qty) && !dcrSerialBox) left.push('Quantity: no panel count in Solara');
       if (qtyP && (has(c.values.dcr_qty) || dcrSerialBox)) {
         let want = +c.values.dcr_qty || 0;
         for (let i = 0; i < 60 && dcrSerialBox && lines() < (want || 1); i++) await sleep(250);
         want = want || lines();
         await sleep(PACE.step);
         const q = qtyP.el.isConnected ? qtyP.el : (freshInput('dcr_qty') || qtyP.el);
-        if (want && setVal(q, String(want)) && q.value === String(want)) {
+        if (!want) left.push('Quantity: Panel Numbers stayed empty');
+        else if (setVal(q, String(want)) && q.value === String(want)) {
           filled += 1; done.push(tileName({ key: 'dcr_qty', el: q }));
           // Add: in the Quantity box's own group, or the row it sits in (an <input type=button>, a link or a button)
           const near = [q.closest('.input-group'), q.parentElement, q.parentElement && q.parentElement.parentElement, q.closest('.row,.form-group,tr')].filter(Boolean);

@@ -148,7 +148,7 @@ function counters() {
   $('#tagDocs').className = 'tag' + (flagged ? ' hot' : '');
   $('#tagAudit').textContent = S.audit.length;
   $('#tagCo').textContent = S.co.filter(x => !x.uploaded).length;
-  $('#tagReg').textContent = S.reg.filter(x => x.done < x.total).length;
+  $('#tagReg').textContent = S.reg.filter(x => !x.past && x.done < x.total).length;
   $('#tagInst').textContent = (S.inst || []).filter(x => x.done < x.total).length;
   if (S.today && $('#tagToday')) $('#tagToday').textContent = S.today.calls.length + S.today.todo.length + S.today.portal.length;
   const live = ['running', 'held', 'paused', 'starting'].includes(S.runStatus);
@@ -972,14 +972,14 @@ const regWhy = (g, act) => {
 
 VIEWS.reg = () => {
   const list = S.reg || [], g = S.regData;
-  const n = k => list.filter(k).length, inProg = n(x => x.done < x.total), waiting = n(x => x.next.act === 'wait'), done = n(x => x.done === x.total);
+  const n = k => list.filter(k).length, inProg = n(x => !x.past && x.done < x.total), waiting = n(x => !x.past && x.next.act === 'wait'), done = n(x => x.past || x.done === x.total);
   const left = `<aside class="card rglist"><div class="ch"><h3>Customers</h3><span class="spacer"></span>
     <button class="btn sm" id="regNew"${can('operator') ? '' : ' disabled'}>+ New customer</button></div>
     ${list.length > 1 ? LSEARCH() : ''}
     ${list.length ? `<p class="rgcount">${inProg} in progress${waiting ? ` · ${waiting} waiting for e-sign` : ''}${done ? ` · ${done} done` : ''}</p>` : ''}
     <div class="colist">${list.length ? list.map(x => `<button data-reg="${x.id}" aria-current="${x.id === S.regCid}">
       <span class="row" style="justify-content:space-between;gap:8px"><b>${esc(x.name)}</b><span class="sub mono">${x.id}</span></span>
-      <span class="row" style="justify-content:space-between;gap:8px"><span class="rgstate ${x.done === x.total ? 'ok' : x.next.act === 'wait' ? 'info' : x.next.act === 'register' ? 'live' : 'warn'}">${x.done === x.total ? 'Done' : esc(x.next.label)}</span>
+      <span class="row" style="justify-content:space-between;gap:8px"><span class="rgstate ${x.past || x.done === x.total ? 'ok' : x.next.act === 'wait' ? 'info' : x.next.act === 'register' ? 'live' : 'warn'}">${x.past ? 'Past registration' : x.done === x.total ? 'Done' : esc(x.next.label)}</span>
       <span class="sub">${x.done} of ${x.total}</span></span></button>`).join('') : EMPTY('No customers yet', 'Press New customer and type their name. The documents fill in the rest.')}</div></aside>`;
   if (!g) return `<div class="rgv"><div class="cowrap">${left}${list.length ? SKEL() : '<div></div>'}</div></div>`;
 
