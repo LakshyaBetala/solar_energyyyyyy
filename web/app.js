@@ -1506,7 +1506,7 @@ VIEWS.inst = () => {
         ${d.module_serials ? `<div class="row"><a class="btn sm" href="/api/filing/${c.id}/dcr.xlsx">DCR Excel of panel numbers</a><span class="sub">${esc(String(d.module_serials).split('\n').length)} in the record</span></div>` : ''}
       </div></div>
 
-    ${group('Installation details', ['dcr_cert_no', 'invoice_no', 'install_date', 'module_make', 'almm_model', 'module_wp', 'module_count', 'phase', 'inverter_make', 'inverter_kw', 'inverter_qty', 'protection_checks', 'lightning_arrester', 'earth_ohm', 'earthing_count'])}
+    ${group('Installation details', ['dcr_cert_no', 'invoice_no', 'invoice_date', 'module_make', 'almm_model', 'module_wp', 'module_count', 'phase', 'inverter_make', 'inverter_kw', 'inverter_qty', 'protection_checks', 'lightning_arrester', 'earth_ohm', 'earthing_count'])}
 
     <div class="card"><div class="ch"><h3>Receipts</h3><span class="spacer"></span><span class="hint">the portal page, saved when each filing is marked done</span></div>
       <div class="cb" style="display:grid;gap:6px">${['sfr', 'loan', 'dcr', 'installation', 'agreement_uploaded'].filter(s => s !== 'loan' || g.loan).map(s => {

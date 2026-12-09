@@ -180,7 +180,8 @@ def values(cid):
             **{k: d[k] for k in FILED if d.get(k)},  # only what was recorded: roof area is measured on site, never guessed
             "inverter_qty": d.get("inverter_qty") or ("1" if d.get("inverter_make") else None),
             "module_serials": "\n".join(closeout.serials(d)) or None,
-            "item_type": "Solar Panels", "scheme": "PM Surya Ghar: Muft Bijli Yojana"}
+            "item_type": "Solar Panels", "scheme": "PM Surya Ghar: Muft Bijli Yojana",
+            "dcr_contact_email": os.environ.get("SOLARA_DCR_CONTACT_EMAIL") or None}   # the company's own, from settings (.env)
 
 
 # the loan pages (Jan Samarth, the bank's own login): typed once in Details
@@ -197,8 +198,8 @@ DETAIL_KEYS = {"name", "mobile", "email", "consumer_no", "district", "kw", "rts_
 # record fields the later portal forms ask for, filled as they are
 FILED = ("location_type", "roof_load_ok", "shadow_free", "roof_area", "site_visited", "visitor_name",
          "visitor_phone", "phase", "inverter_kw", "inverter_make", "inverter_serial", "module_wp",
-         "module_count", "module_make", "almm_model", "dcr_cert_no", "invoice_no",
-         "protection_checks", "lightning_arrester", "install_date", "loan_bank")
+         "module_count", "module_make", "almm_model", "dcr_cert_no", "invoice_no", "invoice_date",
+         "protection_checks", "lightning_arrester", "loan_bank")
 
 
 def missing(cid):

@@ -159,6 +159,10 @@ def conn() -> sqlite3.Connection:
 MIGRATIONS = [
     "ALTER TABLE customers ADD COLUMN workflow TEXT",
     "ALTER TABLE customers ADD COLUMN discom_ref TEXT",
+    # the installation date and the invoice date are one date (Dec 2026): keep it as invoice_date
+    """UPDATE closeout SET data = json_remove(CASE WHEN json_extract(data, '$.invoice_date') IS NULL
+         THEN json_set(data, '$.invoice_date', json_extract(data, '$.install_date')) ELSE data END, '$.install_date')
+       WHERE json_extract(data, '$.install_date') IS NOT NULL""",
 ]
 
 
@@ -303,7 +307,7 @@ SEED_AUDIT = [
 # Post-installation details as the field team reports them. SS-2042 is complete and waiting
 # only on signatures; SS-2048 is half entered, the way most backlog files start.
 CLOSEOUT = {
-    "SS-2042": {"msedcl_app_id": "79435901", "install_date": "2026-10-21",
+    "SS-2042": {"msedcl_app_id": "79435901", "invoice_date": "2026-10-21",
                 "agreement_date": "2026-10-02", "rts_cost": "300000", "invoice_no": "INV/26-27/0412",
                 "aadhaar_last4": "4471", "billing_unit": "4642 Nashik Road", "phase": "Single phase",
                 "module_make": "Premier Energies", "almm_model": "PE-M144-550", "module_wp": "550",
@@ -314,7 +318,7 @@ CLOSEOUT = {
                 "inverter_year": "2026", "meter_serial": "GM2611042", "earthing_count": "3",
                 "earth_ohm": "1.5", "lightning_arrester": "Yes", "protection_checks": "Yes",
                 "dcr_cert_no": "7201-5530-1188-2042"},
-    "SS-2048": {"msedcl_app_id": "79436117", "install_date": "2026-10-08",
+    "SS-2048": {"msedcl_app_id": "79436117", "invoice_date": "2026-10-08",
                 "agreement_date": "2026-09-14", "rts_cost": "240000", "phase": "Single phase",
                 "module_make": "Premier Energies", "module_wp": "550", "module_count": "7",
                 "inverter_make": "Polycab PSIS-4K", "inverter_kw": "4"},

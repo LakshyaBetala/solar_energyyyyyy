@@ -37,7 +37,7 @@ FORMS = {
             "visitor_name", "visitor_phone"),
     "loan": ("name", "mobile", "email", "consumer_no", "address", "pin", "district", "state", "capacity",
              "rts_cost"),
-    "dcr": ("application_no", "name", "mobile", "address", "state", "pin", "email", "invoice_no",
+    "dcr": ("application_no", "name", "mobile", "address", "state", "pin", "email", "invoice_no", "invoice_date",
             "module_count", "module_serials"),
     "installation": ("location_type", "vendor", "lat", "lng", "phase", "inverter_kw", "inverter_qty",
                      "inverter_make", "inverter_serial", "module_wp", "module_count", "module_make",

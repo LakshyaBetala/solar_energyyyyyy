@@ -173,8 +173,8 @@ def stamp_field(cid, who):
     c, d = closeout.data(cid)
     if not d.get("field_at"):
         closeout.mark(cid, who, field_at=db.now())
-        if not d.get("install_date"):
-            closeout.save(cid, {"install_date": datetime.now().date().isoformat()}, who)
+        if not d.get("invoice_date"):   # the installation day, until the owner types the invoice's own date
+            closeout.save(cid, {"invoice_date": datetime.now().date().isoformat()}, who)
         from .registration import PRE_STAGES
         if c["stage"] in PRE_STAGES:
             db.ex("UPDATE customers SET stage='install' WHERE id=?", (cid,))

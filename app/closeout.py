@@ -27,8 +27,8 @@ FIELDS = [  # key, label, group
     ("msedcl_app_id", "MSEDCL application ID", "References"),
     ("dcr_cert_no", "DCR certificate no.", "References"),
     ("invoice_no", "Invoice / e-way bill no.", "References"),
+    ("invoice_date", "Invoice date", "References"),   # the DCR form's "Date"; also the installation date on the WCR and QC forms
     ("agreement_date", "Agreement date", "References"),
-    ("install_date", "Installation date", "References"),
     ("rts_cost", "Total cost of installation, incl. taxes (Rs)", "References"),
     ("sanction_no", "MSEDCL sanction no.", "References"),
     ("sanction_date", "MSEDCL sanction date", "References"),
@@ -130,11 +130,11 @@ DOCS_SPEC = [  # key, MSEDCL upload slot (None: not an MSEDCL upload), title, si
     ("agreement", None, "Vendor-consumer agreement", ("consumer", "vendor"),
      ("agreement_date", "rts_cost", "pmsg_app_no")),
     ("wcr", 1, "Work Completion Report", ("consumer", "vendor"),
-     PLANT + ("install_date", "billing_unit", "sanctioned_load", "phase", "tariff", "warranty",
+     PLANT + ("invoice_date", "billing_unit", "sanctioned_load", "phase", "tariff", "warranty",
               "inverter_year", "earthing_count", "earth_ohm", "lightning_arrester",
               "protection_checks")),
     ("annexure1", 2, "Annexure-I Installation Report of RE Gen. System", ("consumer", "vendor"),
-     PLANT + ("install_date", "module_serials", "inverter_serial", "meter_serial", "lat",
+     PLANT + ("invoice_date", "module_serials", "inverter_serial", "meter_serial", "lat",
               "pmsg_app_no", "msedcl_app_id")),
     ("dcr_decl", 3, "Declaration of DCR", ("vendor",),
      ("module_make", "module_wp", "module_count", "module_serials", "cell_maker",
@@ -148,7 +148,7 @@ DOCS_SPEC = [  # key, MSEDCL upload slot (None: not an MSEDCL upload), title, si
     # for the national portal and the file, not MSEDCL uploads
     ("quotation", None, "Quotation", ("vendor",), ("rts_cost",)),
     ("qc_report", None, "Quality check report", ("vendor",),
-     PLANT + ("install_date", "module_serials", "inverter_serial", "earth_ohm", "protection_checks")),
+     PLANT + ("invoice_date", "module_serials", "inverter_serial", "earth_ohm", "protection_checks")),
 ]
 SPEC = {s[0]: s for s in DOCS_SPEC}
 
@@ -377,7 +377,7 @@ def t_wcr(c, d, sig, V):
             ("MSEDCL sanctioned and connected load", f"{d.get('sanctioned_load')} kW"),
             ("Type of connection", d.get("phase")), ("Consumer tariff category", d.get("tariff")),
             ("Installed rooftop solar capacity (AC)", f"{d.get('inverter_kw')} kW"),
-            ("Date of installation", _date(d.get("install_date")))]
+            ("Date of installation", _date(d.get("invoice_date")))]
     body = f"""{_rows(rows)}
 <table><tr><th colspan="2">Checking of earthing system</th></tr>
 {"".join(f'<tr><td class="k">{e(x)}</td><td>{e(ok)}</td></tr>' for x in checks_)}</table>
@@ -422,7 +422,7 @@ def t_annexure1(c, d, sig, V):
                    ("Inverter make, model and serial no.",
                     f"{d.get('inverter_make')}, {d.get('inverter_serial')}"),
                    ("Generation meter serial no.", d.get("meter_serial")),
-                   ("Date of installation", _date(d.get("install_date"))),
+                   ("Date of installation", _date(d.get("invoice_date"))),
                    ("Location (GPS)", f"{d.get('lat')}, {d.get('lng')}"),
                    ("Installer", V["name"])])}
 <table><tr><th colspan="4">PV module serial numbers</th></tr>
@@ -482,7 +482,7 @@ years of comprehensive maintenance, as per the scheme guidelines. The central fi
 def t_qc_report(c, d, sig, V):
     sn = serials(d)
     rows = [("Customer", c["aadhaar_name"] or c["name"]), ("Consumer number", c["consumer_no"]),
-            ("Date of installation", _date(d.get("install_date"))),
+            ("Date of installation", _date(d.get("invoice_date"))),
             ("Modules", f"{d.get('module_make')} {d.get('almm_model')}, {len(sn)} x {d.get('module_wp')} Wp"),
             ("Module serial numbers checked against the labels", f"{len(sn)} of {d.get('module_count')}"),
             ("Inverter", f"{d.get('inverter_make')}, serial {d.get('inverter_serial')}"),

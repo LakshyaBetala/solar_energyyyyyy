@@ -80,6 +80,9 @@
     [/name of vendor employee|employee (who )?visited|vendor employee/, 'visitor_name'],
     [/user ?id|username|register email|login/, null],                 // the vendor's own login, never the customer's
     [/contact number/, 'visitor_phone', /vendor employee|site feasibility/],   // the visiting employee's number, only inside that form
+    // DCR B2C form: the contact person is the customer; the contact email is the company's own (from settings)
+    [/customer contact email|contact person email/, 'dcr_contact_email'],
+    [/customer contact person/, 'name'],
     [/employee|contact person|contact number/, null],                  // the vendor's site staff, not the customer
     [/purchase order|project name|remarks/, null],                     // the vendor's own optional references
     [/application (no|number)|roof ?top application id|\bapplication id\b/, 'application_no'],   // Jan Samarth: "Solar Roof Top Application Id"
@@ -219,7 +222,8 @@
   const noExamples = t => String(t || '').replace(/(e\.?\s?g\.?|example|format)[:\s]*\(?NP-[A-Z0-9-]+/gi, ' ');
   const secretField = el => el.type === 'password' || SECRET.test(labelOf(el));
   const pageOnly = root => { let t = root.innerText || ''; root.querySelectorAll(OURS).forEach(h => { const x = h.innerText; if (x) t = t.split(x).join(' '); }); return t; };
-  const textOf = root => noExamples(pageOnly(root) + ' ' + [...root.querySelectorAll('input')].filter(i => !secretField(i) && !i.closest(OURS)).map(i => i.value).join(' '));
+  // hidden inputs are not what the owner sees: the DCR form's DCRId (00000000-…-000000000000) once read as consumer number 000000000000
+  const textOf = root => noExamples(pageOnly(root) + ' ' + [...root.querySelectorAll('input')].filter(i => i.type !== 'hidden' && !secretField(i) && !i.closest(OURS)).map(i => i.value).join(' '));
   const one = (re, root) => { const all = new Set(textOf(root).match(re) || []); return all.size === 1 ? [...all][0] : ''; };
   const zeroish = v => /^\s*0+([.,]0+)?\s*$/.test(v || '');
 
@@ -244,6 +248,9 @@
   const AUTOFILL = { tel: 'mobile number', 'tel-national': 'mobile number', email: 'email', 'postal-code': 'pin code',
     'street-address': 'address', 'address-line1': 'address', 'address-level1': 'state', 'address-level2': 'district' };
   function labelOf(el) {
+    // a Select2 box (DCR portal) is named by the hidden <select> it stands in for, never by its "Select an option" text
+    const s2 = el.closest('.select2-container');
+    if (s2 && s2.previousElementSibling && s2.previousElementSibling.tagName === 'SELECT') return labelOf(s2.previousElementSibling);
     const t = [];
     if (el.id) { const l = document.querySelector(`label[for="${CSS.escape(el.id)}"]`); if (l) t.push(l.innerText); }
     const wrap = el.closest('label'); if (wrap) t.push(wrap.innerText);
@@ -391,31 +398,35 @@
   store.get({ mode: 'auto' }).then(v => { MODE = v.mode === 'manual' ? 'manual' : 'auto'; });
   store.get({ speed: 'fast' }).then(v => Object.assign(PACE, PACES[v.speed] || PACES.fast));
   try { chrome.storage.onChanged.addListener(ch => { if (ch.mode) MODE = ch.mode.newValue === 'manual' ? 'manual' : 'auto'; if (ch.speed) Object.assign(PACE, PACES[ch.speed.newValue] || PACES.fast); }); } catch (e) { /* skip */ }
-  const boxOf = el => el.closest('.p-dropdown, .p-select, mat-select, .mat-select, .ng-select') || el;
-  const OPTS = '.p-dropdown-panel li[role=option], .p-select-overlay li[role=option], .cdk-overlay-pane mat-option, .ng-dropdown-panel .ng-option, [role=listbox] [role=option]';
+  const boxOf = el => el.closest('.p-dropdown, .p-select, mat-select, .mat-select, .ng-select, .select2-container') || el;
+  const OPTS = '.p-dropdown-panel li[role=option], .p-select-overlay li[role=option], .cdk-overlay-pane mat-option, .ng-dropdown-panel .ng-option, [role=listbox] [role=option], .select2-results__option';
   const optText = o => norm(o.getAttribute('aria-label') || o.innerText);
-  const isLocked = box => box.matches('.p-disabled, .disable-input, [aria-disabled=true]') ||
+  const isLocked = box => box.matches('.p-disabled, .disable-input, [aria-disabled=true], .select2-container--disabled') ||
     !!box.closest('.p-disabled, .disable-input') || box.querySelector('[aria-disabled=true]') !== null;
   // still showing its placeholder ("Select State"): nothing chosen yet, by anyone
-  const isEmpty = el => !!boxOf(el).querySelector('.p-placeholder, .mat-select-placeholder, .mat-mdc-select-placeholder, .ng-placeholder') ||
+  const isEmpty = el => !!boxOf(el).querySelector('.p-placeholder, .mat-select-placeholder, .mat-mdc-select-placeholder, .ng-placeholder, .select2-selection__placeholder') ||
     boxOf(el).matches('.mat-mdc-select-empty, .mat-select-empty') ||
     /^(select|choose|--)/i.test(boxOf(el).innerText.trim());
   let lastCands = [];   // the choices the last pick saw, for the fallback popup
   const optName = o => (o.getAttribute('aria-label') || o.innerText || '').trim();
+  // the options on screen now; Select2's "Searching…" line (its list loads from the server) is not one
+  const optsNow = () => [...document.querySelectorAll(OPTS)].filter(o => visible(o) && !o.matches('.loading-results, .select2-results__message'));
   async function pickCustom(el, value, mode) {
-    const box = boxOf(el), want = norm(value);
+    const box = boxOf(el), only = value === '__only__', want = only ? '' : norm(value);
+    // Select2 (DCR portal) opens on mousedown and takes a choice on mouseup; the others on click
+    const sel2 = box.matches('.select2-container'), openEv = sel2 ? 'mousedown' : 'click', pickEv = sel2 ? 'mouseup' : 'click';
     for (let i = 0; i < 40 && isLocked(box); i++) await sleep(PACE.poll * 2);   // waits for the field above it
     if (isLocked(box)) return false;
     // the list above may still be fading out (PrimeNG animates the close); its options must not be read as this one's
     for (let i = 0; i < 30 && [...document.querySelectorAll(OPTS)].some(visible); i++) await sleep(PACE.poll);
-    const opener = box.querySelector('.mat-mdc-select-trigger, .mat-select-trigger') || box;   // a Material select listens on its trigger
-    opener.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    const opener = box.querySelector('.mat-mdc-select-trigger, .mat-select-trigger, .select2-selection') || box;   // a Material select listens on its trigger
+    opener.dispatchEvent(new MouseEvent(openEv, { bubbles: true, button: 0 }));
     let opts = [];
-    for (let i = 0; i < 50 && !opts.length; i++) { await sleep(PACE.poll); opts = [...document.querySelectorAll(OPTS)].filter(visible); }
+    for (let i = 0; i < 50 && !opts.length; i++) { await sleep(PACE.poll); opts = optsNow(); }
     lastCands = opts.map(optName).filter(n => n && !/^no (results|records|data)/i.test(n));
     // a list with its own "Search..." box (Jan Samarth's Occupation, State, District): type the value there slowly, as a
     // person would, let the list narrow, then pick from what is left
-    const search = mode !== 'list' && want && [...document.querySelectorAll('.cdk-overlay-pane input, .mat-select-search-input, .p-dropdown-filter, .p-select-filter, .ng-dropdown-panel input, [role=listbox] input, input[placeholder^="Search" i]')]
+    const search = mode !== 'list' && want && [...document.querySelectorAll('.cdk-overlay-pane input, .mat-select-search-input, .p-dropdown-filter, .p-select-filter, .ng-dropdown-panel input, [role=listbox] input, .select2-search__field, input[placeholder^="Search" i]')]
       .find(i => visible(i) && !panel.contains(i) && !i.closest(OURS_SEL) && i !== el);
     if (search) {
       search.focus(); search.select && search.select(); document.execCommand('delete');
@@ -425,24 +436,57 @@
         await sleep(Math.max(90, PACE.char || 0));
       }
       await sleep(Math.max(500, PACE.settle / 2));
-      for (let i = 0; i < 20; i++) { opts = [...document.querySelectorAll(OPTS)].filter(visible); if (opts.length) break; await sleep(PACE.poll); }
+      for (let i = 0; i < 20; i++) { opts = optsNow(); if (opts.length) break; await sleep(PACE.poll); }
     }
     if (mode === 'list') {   // only read the choices, then close the list again
-      if ([...document.querySelectorAll(OPTS)].some(visible)) box.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      if ([...document.querySelectorAll(OPTS)].some(visible)) { if (sel2) opener.dispatchEvent(new MouseEvent(openEv, { bubbles: true, button: 0 })); else box.dispatchEvent(new MouseEvent('click', { bubbles: true })); }
       return lastCands;
     }
-    let hit = opts.filter(o => optText(o) === want);
-    if (hit.length !== 1) hit = opts.filter(o => optText(o).length > 3 && (optText(o).includes(want) || want.includes(optText(o))));
+    let hit = only ? (opts.length === 1 ? opts : []) : opts.filter(o => optText(o) === want);   // Branch: taken only when it is the one choice
+    if (hit.length !== 1 && !only) hit = opts.filter(o => optText(o).length > 3 && (optText(o).includes(want) || want.includes(optText(o))));
     if (hit.length > 1 && new Set(hit.map(optText)).size === 1) hit = [hit[0]];   // the same name listed twice (Pune, Pune): one choice, take the first
     if (hit.length !== 1) {   // none or several: close the list again and leave it to the owner
-      if ([...document.querySelectorAll(OPTS)].some(visible)) box.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      if ([...document.querySelectorAll(OPTS)].some(visible)) { if (sel2) opener.dispatchEvent(new MouseEvent(openEv, { bubbles: true, button: 0 })); else box.dispatchEvent(new MouseEvent('click', { bubbles: true })); }
       return false;
     }
     const chosen = optText(hit[0]);
-    hit[0].dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    hit[0].dispatchEvent(new MouseEvent(pickEv, { bubbles: true, button: 0 }));
     for (let i = 0; i < 20 && !norm(box.innerText).includes(chosen); i++) await sleep(PACE.poll);
     if (!norm(box.innerText).includes(chosen)) return false;
     box.style.outline = '2px solid #2BB673';
+    return true;
+  }
+
+  // ---------- jQuery UI date picker (the DCR form's Date) ----------
+  // The box takes no typing: it opens a calendar on focus. Step the months with its arrows, then click the day, as a
+  // person does. Returns true, or the reason it could not ('later than the calendar allows' for a greyed-out day).
+  const MONTHS = ['january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october', 'november', 'december'];
+  async function pickDate(el, v) {
+    const s = String(v).trim(), a = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/), b = s.match(/^(\d{1,2})[-\/.](\d{1,2})[-\/.](\d{4})$/);
+    const [yy, mm, dd] = a ? [+a[1], +a[2], +a[3]] : b ? [+b[3], +b[2], +b[1]] : [0, 0, 0];
+    if (!yy) return 'not a date';
+    const cal = () => { const x = document.getElementById('ui-datepicker-div'); return x && visible(x) ? x : null; };
+    el.scrollIntoView({ block: 'center', behavior: 'auto' }); el.blur(); el.focus();   // the calendar opens on focus
+    for (let i = 0; i < 20 && !cal(); i++) await sleep(PACE.poll);
+    if (!cal()) return 'the calendar did not open';
+    // on any failure the calendar is shut again with its own Done button (it only closes the calendar)
+    const fail = why => { const closeBtn = cal() && cal().querySelector('.ui-datepicker-close'); if (closeBtn) closeBtn.click(); return why; };
+    for (let step = 0; step < 120; step++) {   // up to ten years either way
+      const c = cal(); if (!c) return fail('the calendar closed');
+      const shownM = MONTHS.indexOf(norm(c.querySelector('.ui-datepicker-month')?.innerText || '')), shownY = +(c.querySelector('.ui-datepicker-year')?.innerText || 0);
+      if (shownM < 0 || !shownY) return fail('the calendar has no month shown');
+      const diff = (yy * 12 + mm - 1) - (shownY * 12 + shownM);
+      if (!diff) break;
+      const arrow = c.querySelector(diff < 0 ? '.ui-datepicker-prev' : '.ui-datepicker-next');
+      if (!arrow || arrow.classList.contains('ui-state-disabled')) return fail(diff > 0 ? 'later than the calendar allows' : 'earlier than the calendar allows');
+      arrow.click(); await sleep(PACE.poll);
+    }
+    const day = [...(cal()?.querySelectorAll(`td[data-month="${mm - 1}"][data-year="${yy}"]`) || [])].find(td => +(td.innerText || '').trim() === dd);
+    if (!day || day.getAttribute('data-handler') !== 'selectDay') return fail('that day is greyed out in the calendar');   // a greyed-out day has no handler
+    day.click();
+    for (let i = 0; i < 10 && !el.value; i++) await sleep(PACE.poll);
+    if (!el.value) return fail('the calendar did not take the day');
+    el.style.outline = '2px solid #2BB673';
     return true;
   }
 
@@ -476,7 +520,7 @@
   // ---------- the problem cases (K4): said plainly, recorded once, nothing filed twice ----------
   // [kind, what the portal shows, what the owner does now]
   const TROUBLE = [
-    ['session', /session\s+(has\s+)?(expired|timed?\s*out)|you have been logged out|please log\s?in again|login again to continue/i,
+    ['session', /session\s+(has\s+)?(expired|timed?\s*out(?!\s*in\b))|you have been logged out|please log\s?in again|login again to continue/i,
       'The portal logged you out. Log in again and open the same page. Solara still has everything, and it checks what is already filed before filling again.'],
     ['otp_wrong', /(incorrect|invalid|wrong|mismatch(ed)?)\s+(otp|code)|(otp|code)\s+(is\s+|has\s+)?(incorrect|invalid|wrong|expired)/i,
       'The code was not accepted. Ask the customer to read the newest SMS again, slowly; an older SMS will not work. Nothing was filed, and what is filled stays.'],
@@ -1558,10 +1602,16 @@
     ['Site Feasibility Report', [/site feasibility report/i, /roof has enough load|load bearing/i, /shadow ?free roof/i, /permissible rts installation capacity|permissible/i, /quotation (amount|document)/i]],
     ['Upload Agreement', [/upload agreement/i, /agreement copy/i, /total cost of rts installation/i, /application number/i]],
     ['Solar Rooftop Details', [/solar rooftop details/i, /proposed solar plant capacity/i, /latitude/i, /longitude/i, /category/i]],
+    // DCR portal, Sell (B2C) form: strict (6 of 7), and when it is found no other portal's screen counts
+    // (its Pin Code, Email and District once read as PM Surya Ghar's My Profile)
+    ['DCR Details (B2C)', [/dcr details \(b2c\)|add dcr \(b2c\)/i, /purchase order ref/i, /subsidy scheme/i, /project name/i,
+      /consumer application n(o|umber)/i, /customer contact person/i, /customer contact email/i], 6],
   ];
   function screenOf(root) {
     const t = root.innerText || '';
-    const best = SCREENS.map(([name, words]) => ({ name, hit: words.filter(w => w.test(t)).length, total: words.length })).sort((a, b) => b.hit / b.total - a.hit / a.total)[0];
+    const scored = SCREENS.map(([name, words, min]) => ({ name, hit: words.filter(w => w.test(t)).length, total: words.length, min }));
+    const strict = scored.find(s => s.min && s.hit >= s.min); if (strict) return strict;
+    const best = scored.filter(s => !s.min).sort((a, b) => b.hit / b.total - a.hit / a.total)[0];
     return best && best.hit / best.total >= 0.6 ? best : null;
   }
   // the portal's own red messages ("Urban Local Body Name must be filled", "capacity is more than the sanctioned load")
@@ -1580,16 +1630,17 @@
   }
   function formMode(c, root, head, saved, step, opened) {
     const page = norm(root.innerText);
-    const mapBox = el => /^(lat|lng)$/.test(ruleFor(labelOf(el), page) || '');
+    const mapBox = el => /^(lat|lng|invoice_date)$/.test(ruleFor(labelOf(el), page) || '');   // filled by the page's map or date picker: read-only to typing
     const els = [...root.querySelectorAll('input,select,textarea')].filter(el => visible(el) && (mapBox(el) || (!el.readOnly && !el.disabled)) &&
-      !['hidden', 'checkbox', 'radio', 'submit', 'button', 'file'].includes(el.type) && !humanOnly(el) && !isSearch(el));
+      !['hidden', 'checkbox', 'radio', 'submit', 'button', 'file'].includes(el.type) && !humanOnly(el) && !isSearch(el) &&
+      !el.classList.contains('select2-hidden-accessible'));   // a Select2's own <select> is chosen through its Select2 box
     // custom dropdowns are picked by their visible option text; one that cannot be matched is named for the owner
     const customsAll = [...root.querySelectorAll(CUSTOM)].filter(el => visible(el) && !el.closest('select') &&
       !el.querySelector('input:not([type=hidden]),select')).map(el => {
         const key = ruleFor(labelOf(el), page); return key === null ? null : { el, key, label: shown(el) || key }; })
       .filter(Boolean);
-    const customs = customsAll.filter(x => x.key && has(c.values[x.key]));
-    const lackCustoms = customsAll.filter(x => x.key && !has(c.values[x.key]) && isEmpty(x.el) && !x.el.closest('header,nav,.p-menubar,.p-menu,.navbar,.dropdown-menu'));   // only fields Solara has a rule for: never menus or boxes it does not know
+    const customs = customsAll.filter(x => x.key && (has(c.values[x.key]) || x.key === 'only_option'));   // Branch: its one choice
+    const lackCustoms = customsAll.filter(x => x.key && x.key !== 'only_option' && !has(c.values[x.key]) && isEmpty(x.el) && !x.el.closest('header,nav,.p-menubar,.p-menu,.navbar,.dropdown-menu'));   // only fields Solara has a rule for: never menus or boxes it does not know
     const radios = radioGroups(root).filter(g => g.key && g.key !== 'aadhaar');   // a number is never the answer to a choice ("Aadhaar number / Virtual ID")
     const known = screenOf(root);
     if (known) { ISL.screen = known.name + ' (' + known.hit + ' of ' + known.total + ' marks seen)'; }
@@ -1822,7 +1873,7 @@
         el.scrollIntoView({ block: 'center', behavior: 'auto' }); await sleep(PACE.step / 2);
         if (!isEmpty(el)) { kept += 1; continue; }   // someone already chose; theirs stays
         tileSet(key, 'doing');
-        if (await pickCustom(el, c.values[key])) { filled += 1; done.push(label); tileSet(key, 'ok'); await sleep(PACE.step); }
+        if (await pickCustom(el, key === 'only_option' ? '__only__' : c.values[key])) { filled += 1; done.push(label); tileSet(key, 'ok'); await sleep(PACE.step); }
         else {
           tileSet(key, 'warn', 'choose below');
           const cands = lastCands.slice(), want = norm(c.values[key]);
@@ -1846,7 +1897,7 @@
           if (!el.isConnected) el = (key && freshInput(key)) || el;   // the portal re-drew it: use the one on the page now
           const label = tileName({ key, el });
           const v0 = key === 'module_serials' && serialEls.length > 1 ? serialList[serialEls.findIndex(q => q === p)] : key && valueOf(key);
-          const v = key === 'dob' && has(v0) ? asDate(v0, el) : key === 'aadhaar' && has(v0) ? aadPart(v0, el) : key === 'jansamarth_id' && has(v0) ? jsId(v0, el) : v0;
+          const v = (key === 'dob' || key === 'invoice_date') && has(v0) ? asDate(v0, el) : key === 'aadhaar' && has(v0) ? aadPart(v0, el) : key === 'jansamarth_id' && has(v0) ? jsId(v0, el) : v0;
           if (!key || !has(v)) { if (!el.value && key !== 'only_option' && !p.asked) { p.asked = true; left.push(label); } continue; }
           if (p.filled && (el.tagName === 'SELECT' || el.value)) continue;   // filled on an earlier pass and still there
           // never overwrite what a person typed or chose
@@ -1860,8 +1911,11 @@
           if (key === 'consumer_no' && !el.value) { tip('The portal needs a moment. The consumer number is next…', 'busy', 0, stepNo / total); await sleep(PACE.settle); }   // let the portal settle after the dropdowns
           if (!total || stepNo < total) { stepNo += 1; tip(`Filling ${esc(label)} (${stepNo} of ${total})`, 'busy', 0, (stepNo - 1) / total); }
           tileSet(key, 'doing');
-          const ok = el.tagName === 'SELECT' || el.type === 'date' ? setVal(el, v) : await typeInto(el, v);
-          if (ok && (el.tagName === 'SELECT' || el.value === String(v) || (/^[\d.,\s]+$/.test(el.value) && el.value.replace(/[,\s]/g, '') === String(v).replace(/[,\s]/g, '')))) { filled += 1; done.push(label); p.el = el; p.filled = true; p.failed = false; el.dataset.solaraFor = c.customer_id; el.dataset.solaraVal = el.value; settle(key); if (key === 'consumer_no') caFilled = true; await sleep(PACE.step); }
+          const cal = el.classList.contains('hasDatepicker');   // a jQuery UI calendar box: picked, never typed
+          const picked = cal ? await pickDate(el, v) : null;
+          const ok = cal ? picked === true : el.tagName === 'SELECT' || el.type === 'date' ? setVal(el, v) : await typeInto(el, v);
+          if (cal && !ok) { left.push(`${label} (${picked}: ${v})`); p.failed = true; tileSet(key, 'warn', picked); continue; }
+          if (ok && (el.tagName === 'SELECT' || cal || el.value === String(v) || (/^[\d.,\s]+$/.test(el.value) && el.value.replace(/[,\s]/g, '') === String(v).replace(/[,\s]/g, '')))) { filled += 1; done.push(label); p.el = el; p.filled = true; p.failed = false; el.dataset.solaraFor = c.customer_id; el.dataset.solaraVal = el.value; settle(key); if (key === 'consumer_no') caFilled = true; await sleep(PACE.step); }
           else if (key !== 'only_option') { left.push(label); failed.push(label); p.failed = true; settle(key); }   // the page refused or changed the value
         }
       };

@@ -33,7 +33,7 @@ def apps():
         app_id = d.get("msedcl_app_id")
         if app_id and app_id not in seen and r["consumer_no"] and consumer(r["consumer_no"]):
             try:
-                days = (date.today() - date.fromisoformat(d.get("install_date", ""))).days
+                days = (date.today() - date.fromisoformat(d.get("invoice_date", ""))).days
             except ValueError:
                 days = 0
             out.append((app_id, r["consumer_no"], max(days, 0)))
