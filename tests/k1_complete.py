@@ -415,12 +415,13 @@ async def main():
     # equipment certification (only with its switch on); addSerial(t) = the "+ Add Serial Number" box opener, only
     # when it cannot submit; act, chev, item = the Action menu that opens the Site Feasibility Report; fwd = the
     # forward button, pressed by the owner's own "Looks right" button or with the switch on, on a fully filled page
+    # addBtn = the DCR Quantity's own Add (adds the item row; pressed only when inert, i.e. it cannot submit)
     # arrow, day, closeBtn = the DCR form's jQuery UI calendar (pickDate): month arrows, the day, and its Done (closes it only)
     real = set(re.findall(r"realClick\((\w+)\)", rest))   # Fetch Details, a search suggestion, Next / Select Vendor (switch on or the owner's own press)
     vsel = re.search(r"async function vendorSelectStep\(.*?\n  \}\n", code, re.S)
     check("the extension never submits a form itself; every click it sends is one the rules name",
           not re.search(r"\.submit\(|requestSubmit|\.checked\s*=|dispatchEvent\(new (Mouse|Pointer)Event", rest)
-          and others <= {"addSerial(t)", "el", "el)", "act", "chev", "item", "fwd", "sub", "out", "me", "yes", "arrow", "day", "closeBtn"} and real <= {"b", "hit", "nextBtn"}
+          and others <= {"addSerial(t)", "el", "el)", "act", "chev", "item", "fwd", "sub", "out", "me", "yes", "arrow", "day", "closeBtn"} and real <= {"b", "hit", "nextBtn", "addBtn"}
           and re.search(r"Upload Agreement\|Site Feasibility Report\)\$/\.test\(sc0\.name\) && MODE !== 'manual' && \(await store\.get\(\{ autoSubmit: false \}\)\)\.autoSubmit", code)
           and "if (ok === true && (await store.get({ flowOn: false })).flowOn) handToVendor();" in code
           and "input[type=radio]" in code and "inert(addSerial(t))" in code

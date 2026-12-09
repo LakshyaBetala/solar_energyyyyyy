@@ -63,12 +63,15 @@ def scan_photo(raw):
     return out
 
 
-def _is16(n):
-    return bool(re.fullmatch(r"\d{16}", n or ""))
+def _serial(v):
+    """A panel serial as printed: letters and digits, often 16 (WS11269080841599 is 2 letters + 14 digits), never a
+    bare 16-digit rule. None when it does not look like one."""
+    n = re.sub(r"[^A-Z0-9]", "", str(v or "").upper())
+    return n if 10 <= len(n) <= 24 and sum(ch.isdigit() for ch in n) >= 8 else None
 
 
 async def read_ai(raw):
-    """Gemini (or whichever model is set) as the backup: the 16-digit panel numbers read off the picture, for the panels
+    """Gemini (or whichever model is set) as the backup: the panel numbers read off the picture, for the panels
     whose QR could not be decoded. [] when no model is set or it fails: the QR reading never depends on it."""
     from . import extract
     st = extract.llm_status()
@@ -88,9 +91,9 @@ async def read_ai(raw):
     if isinstance(items, str):
         items = re.split(r"[\s,;]+", items)
     out = []
-    for x in items or []:
-        n = re.sub(r"\D", "", str(x))
-        if _is16(n) and n not in out:
+    for x in items or []:   # the model answers ["…"] or [{"value": "…", "sure": true}]
+        n = _serial(x.get("value") if isinstance(x, dict) else x)
+        if n and n not in out:
             out.append(n)
     return out
 

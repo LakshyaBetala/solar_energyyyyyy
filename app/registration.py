@@ -181,7 +181,8 @@ def values(cid):
             "inverter_qty": d.get("inverter_qty") or ("1" if d.get("inverter_make") else None),
             "module_serials": "\n".join(closeout.serials(d)) or None,
             "item_type": "Solar Panels", "scheme": "PM Surya Ghar: Muft Bijli Yojana",
-            "dcr_contact_email": os.environ.get("SOLARA_DCR_CONTACT_EMAIL") or None}   # the company's own, from settings (.env)
+            "dcr_contact_email": os.environ.get("SOLARA_DCR_CONTACT_EMAIL") or None,
+            "dcr_qty": str(len(closeout.serials(d))) if closeout.serials(d) else None}   # the DCR Quantity: one per panel number   # the company's own, from settings (.env)
 
 
 # the loan pages (Jan Samarth, the bank's own login): typed once in Details

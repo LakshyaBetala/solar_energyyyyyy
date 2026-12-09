@@ -158,6 +158,10 @@ async def main():
 
     # ---------------- guard rails ----------------
     print("\n  -- guard rails")
+    from app import panels   # the AI backup for panel numbers: real serials have letters (seen 10 Dec 2026)
+    check("a printed panel serial with letters is kept from the model.s answer",
+          panels._serial("WS11269080841599") == "WS11269080841599"
+          and panels._serial("1234 5678 9012 3456") == "1234567890123456" and panels._serial("600W") is None)
     op, viewer = client("s.kale"), client("a.more")
     check("a viewer cannot change filing details", viewer.put(f"/api/filing/{cid}", json={"roof_area": "40"}).status_code == 403)
     check("Yes/No questions take only Yes or No", sup.put(f"/api/filing/{cid}", json={"roof_load_ok": "maybe"}).status_code == 400)
