@@ -1512,8 +1512,8 @@ VIEWS.inst = () => {
       <div class="cb" style="display:grid;gap:10px">
         <div class="field"><label for="instPanelFiles">Photos of ${esc((c.name || '').split(' ')[0] || 'this customer')}’s panels with their QR codes (any number; each photo may show many panels)</label>
           <input type="file" id="instPanelFiles" accept="image/*" multiple${op}>
-          <div class="hint" id="instPanelMsg" role="status">${S.panelBusy ? esc(S.panelBusy) : 'Every QR code is read and added to this customer’s panel serial numbers; the Excel for the portal is saved with them.'}</div></div>
-        <div class="row" style="gap:10px;align-items:center"><span class="sub">${fs.modules_confirmed || 0}${fs.module_count ? ' of ' + fs.module_count : ''} panel number(s) confirmed for ${esc(c.name)}</span>
+          <div class="hint" id="instPanelMsg" role="status">${S.panelBusy ? esc(S.panelBusy) : 'Every QR code is read and added to this customer’s panel serial numbers. Where a QR cannot be read, the AI reads the printed 16-digit number as a backup and you check it. The Excel for the portal is saved with them.'}</div></div>
+        <div class="row" style="gap:10px;align-items:center"><span class="sub">${fs.modules_confirmed || 0}${fs.module_count ? ' of ' + fs.module_count : ''} panel number(s) confirmed for ${esc(c.name)}${fs.to_confirm ? ` · <b>${fs.to_confirm} to check</b> (under From the site)` : ''}</span>
           ${(fs.modules_confirmed || d.module_serials) ? `<a class="btn sm go" href="/api/filing/${c.id}/dcr.xlsx">Excel of panel numbers (saved)</a>` : ''}</div>
         ${fs.reads.filter(r => r.kind === 'module' && r.status === 'confirmed').length ? `<details><summary class="sub" style="cursor:pointer">Show the panel numbers</summary>
           <div class="mono" style="max-height:240px;overflow:auto;margin-top:6px;columns:2">${fs.reads.filter(r => r.kind === 'module' && r.status === 'confirmed').map(r => esc(r.serial)).join('<br>')}</div></details>` : ''}
@@ -1532,7 +1532,7 @@ VIEWS.inst = () => {
 };
 
 async function instPanels(files) {
-  const list = [...files], CHUNK = 10, cid = S.instCid; let found = 0, added = 0, none = [];
+  const list = [...files], CHUNK = 10, cid = S.instCid; let found = 0, added = 0, ai = 0, none = [];
   for (let i = 0; i < list.length; i += CHUNK) {
     const part = list.slice(i, i + CHUNK);
     S.panelBusy = `Reading photos ${i + 1} to ${Math.min(i + CHUNK, list.length)} of ${list.length}…`; render();
@@ -1541,13 +1541,13 @@ async function instPanels(files) {
       const r = await fetch(`/api/filing/${cid}/panels`, { method: 'POST', body: fd });
       const d = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(d.detail || r.statusText);
-      d.panel_report.forEach(x => { found += x.found; added += x.added; if (!x.found) none.push(x.file); });
+      d.panel_report.forEach(x => { found += x.found; added += x.added; ai += x.ai || 0; if (!x.found) none.push(x.file); });
       S.instData = d;
     } catch (err) { toast(`Could not read ${part.map(f => f.name).join(', ')}: ${err.message}`, true); none.push(...part.map(f => f.name)); }
   }
   S.panelBusy = ''; try { S.inst = await api('/filing'); } catch (e) { /* the list refreshes next time */ }
   render();
-  toast(`${list.length} photo(s): ${found} code(s) read, ${added} new panel(s) added${none.length ? `; no code found in ${none.slice(0, 3).join(', ')}${none.length > 3 ? '…' : ''}` : ''}`, !!none.length && !added);
+  toast(`${list.length} photo(s): ${found} panel number(s) read, ${added} new${ai ? `, ${ai} read by the model from the printed number (check them under From the site)` : ''}${none.length ? `; no code found in ${none.slice(0, 3).join(', ')}${none.length > 3 ? '…' : ''}` : ''}`, !!none.length && !added);
 }
 document.addEventListener('change', e => { if (e.target.id === 'instPanelFiles' && e.target.files.length) instPanels(e.target.files); });
 async function instPost(path, body) {

@@ -156,17 +156,21 @@ async def add_panel_photos(cid, raws, who):
             continue
         img = ImageOps.exif_transpose(Image.open(io.BytesIO(raw))).convert("RGB")
         thumb = closeout.jpeg_under(img, 160)
+        ai = [n for n in await panels.read_ai(raw) if n not in nums]   # backup: numbers the QR reading did not give
         added = 0
-        for s in nums:
+        for s, source in [(n, "barcode") for n in nums] + [(n, "AI read the printed number") for n in ai]:
             if db.one("SELECT 1 FROM serial_reads WHERE customer_id=? AND serial=? AND status<>'rejected'", (cid, s)):
                 continue
             other = _owner(s, cid)
             status, note = ("clash", f"already on {other}; the portal refuses a repeated serial") if other else ("read", "")
+            if source != "barcode" and not other:
+                note = "read by the model from the printed number: check it against the photo"
             rid = db.ex("""INSERT INTO serial_reads(customer_id,kind,serial,source,photo,status,note,ts)
-                           VALUES(?,?,?,?,?,?,?,?)""", (cid, "module", s, "barcode", "", status, note, db.now()))
+                           VALUES(?,?,?,?,?,?,?,?)""", (cid, "module", s, source, "", status, note, db.now()))
             _save_thumb(cid, rid, thumb)
             added += 1
-        report.append({"file": name, "found": len(nums), "added": added, "note": "" if nums else "no QR code found; retake closer or sharper"})
+        report.append({"file": name, "found": len(nums) + len(ai), "qr": len(nums), "ai": len(ai), "added": added,
+                       "note": "" if nums or ai else "no QR code or printed number found; retake closer or sharper"})
     for r in reads(cid):   # the clean QR reads are confirmed here; sync() then writes the record and the Excel
         if r["status"] == "read" and r["source"] == "barcode" and r["kind"] == "module":
             decide(cid, r["id"], "confirm", {"username": who, "role": "operator"})

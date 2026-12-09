@@ -63,6 +63,38 @@ def scan_photo(raw):
     return out
 
 
+def _is16(n):
+    return bool(re.fullmatch(r"\d{16}", n or ""))
+
+
+async def read_ai(raw):
+    """Gemini (or whichever model is set) as the backup: the 16-digit panel numbers read off the picture, for the panels
+    whose QR could not be decoded. [] when no model is set or it fails: the QR reading never depends on it."""
+    from . import extract
+    st = extract.llm_status()
+    if not st["enabled"]:
+        return []
+    try:
+        img = ImageOps.exif_transpose(Image.open(io.BytesIO(raw))).convert("RGB")
+        w, h = img.size
+        images = [img]
+        if max(w, h) > 1800:   # a wall of panels: the four quarters are sent too, so each label is big enough to read
+            images += [img.crop((i * w // 2, j * h // 2, (i + 1) * w // 2, (j + 1) * h // 2)) for j in range(2) for i in range(2)]
+        got = await extract.llm_read("panels", st, images=images)
+    except Exception:
+        return []
+    v = (got or {}).get("panel_numbers")
+    items = v.get("value") if isinstance(v, dict) else v
+    if isinstance(items, str):
+        items = re.split(r"[\s,;]+", items)
+    out = []
+    for x in items or []:
+        n = re.sub(r"\D", "", str(x))
+        if _is16(n) and n not in out:
+            out.append(n)
+    return out
+
+
 def workbook(numbers):
     """An .xlsx with one column: the panel numbers."""
     from openpyxl import Workbook
