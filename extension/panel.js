@@ -1726,7 +1726,7 @@
       return hit && !(hit[2] === 'xlsx' && hasSerialBox) && { el, kind: hit[1], from: hit[2] };
     }).filter(Boolean);
     // "+ Add Serial Number" opens a row's serial box: tables whose first row's box is still closed
-    const inert = b => b.tagName === 'BUTTON' ? b.type === 'button' : /^(#|javascript:)?$/.test(b.getAttribute('href') || '');
+    const inert = b => b.tagName === 'BUTTON' ? b.type === 'button' : b.tagName === 'INPUT' ? b.type === 'button' : /^(#|javascript:|$)/i.test(b.getAttribute('href') || '');
     const addSerial = t => [...t.querySelectorAll('button,a')].find(b => visible(b) && /add serial/i.test(b.innerText));
     const shut = [...root.querySelectorAll('table')].filter(t => addSerial(t) &&
       ![...t.querySelectorAll('textarea,input')].some(x => visible(x) && /serial/.test(labelOf(x))));
@@ -1965,16 +1965,21 @@
       // DCR Quantity, then its own Add: only after the portal has read the Excel into Panel Numbers (reading it resets
       // the quantity). Add puts the panels in the item table: a row, not the form's submission; pressed once, and only
       // when it cannot submit.
-      const qtyP = step === 'dcr' && plan.find(q => q.key === 'dcr_qty');
-      if (qtyP && has(c.values.dcr_qty)) {
-        const want = +c.values.dcr_qty, lines = () => (dcrSerialBox ? dcrSerialBox.value : '').split(/\n/).filter(x => x.trim()).length;
-        for (let i = 0; i < 60 && dcrSerialBox && lines() < want; i++) await sleep(250);
+      const qtyP = step === 'dcr' && (plan.find(q => q.key === 'dcr_qty') ||
+        [...root.querySelectorAll('input')].filter(visible).map(el => ({ el })).find(({ el }) => ruleFor(labelOf(el), page) === 'dcr_qty'));
+      const lines = () => (dcrSerialBox ? dcrSerialBox.value : '').split(/\n/).filter(x => x.trim()).length;
+      if (qtyP && (has(c.values.dcr_qty) || dcrSerialBox)) {
+        let want = +c.values.dcr_qty || 0;
+        for (let i = 0; i < 60 && dcrSerialBox && lines() < (want || 1); i++) await sleep(250);
+        want = want || lines();
         await sleep(PACE.step);
         const q = qtyP.el.isConnected ? qtyP.el : (freshInput('dcr_qty') || qtyP.el);
-        if (setVal(q, String(want)) && q.value === String(want)) {
+        if (want && setVal(q, String(want)) && q.value === String(want)) {
           filled += 1; done.push(tileName({ key: 'dcr_qty', el: q }));
-          const addBtn = [...(q.closest('.input-group') || q.parentElement).querySelectorAll('button, a, input[type=button]')]
-            .find(x => /^\s*add\s*$/i.test(x.innerText || x.value || '') && inert(x));
+          // Add: in the Quantity box's own group, or the row it sits in (an <input type=button>, a link or a button)
+          const near = [q.closest('.input-group'), q.parentElement, q.parentElement && q.parentElement.parentElement, q.closest('.row,.form-group,tr')].filter(Boolean);
+          const addBtn = near.map(n => [...n.querySelectorAll('button, a, input[type=button], [role=button]')]
+            .find(x => /^\s*\+?\s*add\s*$/i.test(x.innerText || x.value || x.getAttribute('title') || '') && inert(x))).find(Boolean);
           if (addBtn && !addBtn.dataset.solaraAdded) { addBtn.dataset.solaraAdded = '1'; await sleep(PACE.step); realClick(addBtn); done.push('Add (quantity)'); }
           else if (!addBtn) left.push('Add beside Quantity (press it yourself)');
         } else left.push('Quantity');

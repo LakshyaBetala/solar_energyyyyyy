@@ -426,7 +426,7 @@ async def main():
           and "if (ok === true && (await store.get({ flowOn: false })).flowOn) handToVendor();" in code
           and "input[type=radio]" in code and "inert(addSerial(t))" in code
           and pick is not None and set(clicks) <= {"box", "hit[0]", "opener"}
-          and re.search(r"async function pickDate\(.*?ui-datepicker-prev.*?ui-datepicker-close", code, re.S) is not None and not re.search(r"(?i)button|checkbox|submit|input", sels),
+          and re.search(r"async function pickDate\((?=.*?ui-datepicker-prev)(?=.*?ui-datepicker-close)", code, re.S) is not None and not re.search(r"(?i)button|checkbox|submit|input", sels),
           f"clicks in pickCustom on: {sorted(set(clicks))}; elsewhere on: {sorted(others)}; real clicks on: {sorted(real)}")
     check("Select Vendor (a 45-day lock), the forward button and the certification tick each wait for the owner's switch or own press",
           vsel is not None and "autoSubmit: false" in vsel.group(0) and "byOwner" in vsel.group(0)
