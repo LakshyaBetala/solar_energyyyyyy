@@ -1674,7 +1674,7 @@ def copilot_status(body: dict = Body(...), user=Depends(copilot_user)):
 def copilot_xlsx(cid: str, user=Depends(copilot_user)):
     """The DCR portal's Excel of panel numbers, for its upload box."""
     c, d = closeout.data(_cid(cid))
-    sn = closeout.serials(d)
+    sn = closeout.serials(d) or field.confirmed_modules(_cid(cid))
     if not sn:
         raise HTTPException(404, "no confirmed serial numbers yet")
     p = exports.serials_xlsx(cid, sn)
@@ -1785,6 +1785,21 @@ def filing_serial(cid: str, rid: int, body: dict = Body(...), user=Depends(need(
     return filing_get(cid, user)
 
 
+@app.post("/api/filing/{cid}/panels")
+async def filing_panels(cid: str, request: Request, user=Depends(need("operator"))):
+    """Panel photos with QR codes, any number: the codes are read, added as module serials and confirmed, the Excel saved."""
+    form = await request.form(max_files=100000, max_fields=100000, max_part_size=200 * 1024 * 1024)
+    files = [f for f in form.getlist("files") if hasattr(f, "read")]
+    if not files:
+        raise HTTPException(400, "choose one or more photos")
+    raws = [(f.filename, await f.read()) for f in files]
+    report = await field.add_panel_photos(_cid(cid), raws, user["username"])
+    db.audit(user["username"], user["role"], "Scanned panel photos", cid, f"{len(raws)} photo(s)")
+    out = filing_get(cid, user)
+    out["panel_report"] = report
+    return out
+
+
 @app.post("/api/filing/{cid}/serials/confirm-all")
 def filing_serials_all(cid: str, user=Depends(need("operator"))):
     """One tap for every barcode read that has no problem; repeats and unreadable ones stay."""
@@ -1839,7 +1854,7 @@ def receipt_file(cid: str, kind: str, user=Depends(current)):
 @app.get("/api/filing/{cid}/dcr.xlsx")
 def filing_xlsx(cid: str, user=Depends(current)):
     c, d = closeout.data(_cid(cid))
-    sn = closeout.serials(d)
+    sn = closeout.serials(d) or field.confirmed_modules(_cid(cid))
     if not sn:
         raise HTTPException(404, "no confirmed serial numbers yet")
     p = exports.serials_xlsx(cid, sn)

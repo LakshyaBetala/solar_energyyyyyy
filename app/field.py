@@ -9,14 +9,14 @@ is the label photo sent to the model, and those values are marked as such.
 Nothing read here reaches a document until a person confirms it beside its photo: the module
 serial numbers then go into the record, where the repeat checks (closeout.checks) also apply.
 """
-import html, io, json, re, secrets
+import asyncio, html, io, json, re, secrets
 from datetime import datetime, timedelta
 from pathlib import Path
 from urllib.parse import quote
 from fastapi import APIRouter, UploadFile, File, Form, HTTPException
 from fastapi.responses import HTMLResponse, Response
 from PIL import Image, ImageOps
-from . import db, closeout, vault, extract
+from . import db, closeout, vault, extract, exports
 from .config import DOCS, vendor
 
 router = APIRouter(prefix="/field")
@@ -141,6 +141,53 @@ async def add_label(cid, kind, raw, who):
     return out
 
 
+async def add_panel_photos(cid, raws, who):
+    """Photos of panels, each with several QR codes: every code becomes a module serial read; the clean ones are
+    confirmed at once (a QR is read exactly, no typing to check). Repeats and serials already on another customer stay
+    for a person. Returns [{file-less summary}] per photo, and the Excel for the portal is saved."""
+    from . import panels
+    stamp_field(cid, who)
+    report = []
+    for name, raw in raws:
+        try:
+            nums = await asyncio.get_running_loop().run_in_executor(None, panels.scan_photo, raw)
+        except ValueError:
+            report.append({"file": name, "found": 0, "added": 0, "note": "not a photo"})
+            continue
+        img = ImageOps.exif_transpose(Image.open(io.BytesIO(raw))).convert("RGB")
+        thumb = closeout.jpeg_under(img, 160)
+        added = 0
+        for s in nums:
+            if db.one("SELECT 1 FROM serial_reads WHERE customer_id=? AND serial=? AND status<>'rejected'", (cid, s)):
+                continue
+            other = _owner(s, cid)
+            status, note = ("clash", f"already on {other}; the portal refuses a repeated serial") if other else ("read", "")
+            rid = db.ex("""INSERT INTO serial_reads(customer_id,kind,serial,source,photo,status,note,ts)
+                           VALUES(?,?,?,?,?,?,?,?)""", (cid, "module", s, "barcode", "", status, note, db.now()))
+            _save_thumb(cid, rid, thumb)
+            added += 1
+        report.append({"file": name, "found": len(nums), "added": added, "note": "" if nums else "no QR code found; retake closer or sharper"})
+    for r in reads(cid):   # the clean QR reads are confirmed here; sync() then writes the record and the Excel
+        if r["status"] == "read" and r["source"] == "barcode" and r["kind"] == "module":
+            decide(cid, r["id"], "confirm", {"username": who, "role": "operator"})
+    c, d = closeout.data(cid)
+    n = len([r for r in reads(cid) if r["kind"] == "module" and r["status"] == "confirmed"])
+    if n and not d.get("module_count"):   # the photos are the count when none was entered
+        closeout.save(cid, {"module_count": str(n)}, who)
+        sync(cid, who)
+    return report
+
+
+def confirmed_modules(cid):
+    return [r["serial"] for r in reads(cid) if r["kind"] == "module" and r["status"] == "confirmed" and r["serial"]]
+
+
+def save_excel(cid):
+    """The panel numbers as the DCR portal's Excel, kept on disk (EXPORTS/<id>_dcr_panels.xlsx) for the upload."""
+    sn = closeout.serials(closeout.data(cid)[1]) or confirmed_modules(cid)
+    return exports.serials_xlsx(cid, sn) if sn else None
+
+
 def _save_thumb(cid, rid, blob):
     p = _photo_path(cid, rid)
     p.parent.mkdir(parents=True, exist_ok=True)
@@ -244,6 +291,7 @@ def sync(cid, who):
         closeout.save(cid, vals, who)
     done = bool(mods) and not pending and len(mods) == s["module_count"] and closeout.serials({**d, **vals}) == mods
     closeout.mark(cid, who, serials_at=(d.get("serials_at") or db.now()) if done else None)
+    save_excel(cid)   # kept saved: the file the portal's upload box takes
 
 
 # ------------------------------- the phone page -------------------------------

@@ -1503,10 +1503,21 @@ VIEWS.inst = () => {
             <button class="btn sm go" data-srdo="confirm" data-srid="${r.id}"${op}>Confirm</button>` : ''}
             <button class="btn sm" data-srdo="reject" data-srid="${r.id}"${op}>Remove</button></div></div>`).join('')
           : '<div class="hint">Serial numbers appear here as the field team photographs each panel label. Every one is confirmed against its photo before it reaches a document.</div>'}</div>
-        ${d.module_serials ? `<div class="row"><a class="btn sm" href="/api/filing/${c.id}/dcr.xlsx">DCR Excel of panel numbers</a><span class="sub">${esc(String(d.module_serials).split('\n').length)} in the record</span></div>` : ''}
       </div></div>
 
     ${group('Installation details', ['dcr_cert_no', 'invoice_no', 'invoice_date', 'module_make', 'almm_model', 'module_wp', 'module_count', 'phase', 'inverter_make', 'inverter_kw', 'inverter_qty', 'protection_checks', 'lightning_arrester', 'earth_ohm', 'earthing_count'])}
+
+    <div class="card" id="instPanels" data-cid="${esc(c.id)}"><div class="ch"><h3>Panel QR codes</h3><span class="spacer"></span>
+      <span class="pill info">${esc(c.name)} · ${esc(c.id)}</span></div>
+      <div class="cb" style="display:grid;gap:10px">
+        <div class="field"><label for="instPanelFiles">Photos of ${esc((c.name || '').split(' ')[0] || 'this customer')}’s panels with their QR codes (any number; each photo may show many panels)</label>
+          <input type="file" id="instPanelFiles" accept="image/*" multiple${op}>
+          <div class="hint" id="instPanelMsg" role="status">${S.panelBusy ? esc(S.panelBusy) : 'Every QR code is read and added to this customer’s panel serial numbers; the Excel for the portal is saved with them.'}</div></div>
+        <div class="row" style="gap:10px;align-items:center"><span class="sub">${fs.modules_confirmed || 0}${fs.module_count ? ' of ' + fs.module_count : ''} panel number(s) confirmed for ${esc(c.name)}</span>
+          ${(fs.modules_confirmed || d.module_serials) ? `<a class="btn sm go" href="/api/filing/${c.id}/dcr.xlsx">Excel of panel numbers (saved)</a>` : ''}</div>
+        ${fs.reads.filter(r => r.kind === 'module' && r.status === 'confirmed').length ? `<details><summary class="sub" style="cursor:pointer">Show the panel numbers</summary>
+          <div class="mono" style="max-height:240px;overflow:auto;margin-top:6px;columns:2">${fs.reads.filter(r => r.kind === 'module' && r.status === 'confirmed').map(r => esc(r.serial)).join('<br>')}</div></details>` : ''}
+      </div></div>
 
     <div class="card"><div class="ch"><h3>Receipts</h3><span class="spacer"></span><span class="hint">the portal page, saved when each filing is marked done</span></div>
       <div class="cb" style="display:grid;gap:6px">${['sfr', 'loan', 'dcr', 'installation', 'agreement_uploaded'].filter(s => s !== 'loan' || g.loan).map(s => {
@@ -1520,6 +1531,25 @@ VIEWS.inst = () => {
   </div></div></div>`;
 };
 
+async function instPanels(files) {
+  const list = [...files], CHUNK = 10, cid = S.instCid; let found = 0, added = 0, none = [];
+  for (let i = 0; i < list.length; i += CHUNK) {
+    const part = list.slice(i, i + CHUNK);
+    S.panelBusy = `Reading photos ${i + 1} to ${Math.min(i + CHUNK, list.length)} of ${list.length}…`; render();
+    const fd = new FormData(); part.forEach(f => fd.append('files', f, f.name));
+    try {
+      const r = await fetch(`/api/filing/${cid}/panels`, { method: 'POST', body: fd });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(d.detail || r.statusText);
+      d.panel_report.forEach(x => { found += x.found; added += x.added; if (!x.found) none.push(x.file); });
+      S.instData = d;
+    } catch (err) { toast(`Could not read ${part.map(f => f.name).join(', ')}: ${err.message}`, true); none.push(...part.map(f => f.name)); }
+  }
+  S.panelBusy = ''; try { S.inst = await api('/filing'); } catch (e) { /* the list refreshes next time */ }
+  render();
+  toast(`${list.length} photo(s): ${found} code(s) read, ${added} new panel(s) added${none.length ? `; no code found in ${none.slice(0, 3).join(', ')}${none.length > 3 ? '…' : ''}` : ''}`, !!none.length && !added);
+}
+document.addEventListener('change', e => { if (e.target.id === 'instPanelFiles' && e.target.files.length) instPanels(e.target.files); });
 async function instPost(path, body) {
   try { S.instData = await api(`/filing/${S.instCid}${path}`, { method: 'POST', body: body || {} }); S.inst = await api('/filing'); render(); return true; }
   catch (err) { toast(err.message, true); return false; }
