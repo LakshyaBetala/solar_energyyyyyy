@@ -93,6 +93,24 @@ PAGES = {
                                           ("Quantity of Solar PV Module", "mq"), ("Manufacturer of Solar PV Module", "mm")])],
         {"ph": "phase", "ikw0": "inverter_kw", "iq0": "inverter_qty", "im0": "inverter_make", "mwp0": "module_wp",
          "mq0": "module_count", "mm0": "module_make", "ikw1": None, "mwp1": None, "mm1": None}),
+    # the live screen from the 6 Dec 2026 client call (10m26s-10m53s): the inverter grid's columns carry no word "inverter",
+    # the section titles are no H tags, the panel rows come from the DCR search, and the channel-partner question is the owner's
+    "installation-step2-live": ("Submit Installation step 2, client call 6 Dec 2026", [
+        field("rph", "Phase of Solar Inverter:*", "select", options=["Single Phase", "Three Phase"]),
+        '<div class="section-title">Solar Inverter Details</div><button type="button">Add Row</button>'
+        '<table><thead><tr><th>Manufacturer Name</th><th>Capacity/Rating (in kVA)</th><th>Quantity</th><th>Serial Numbers</th><th></th></tr></thead>'
+        '<tbody><tr><td><select id="rim"><option value="">Select Manufacturer</option><option>Havells</option><option>Polycab</option></select></td>'
+        '<td><input type="text" id="rikva"></td><td><input type="text" id="riq"></td>'
+        '<td><button type="button" onclick="return false">+ Add Serial Number</button></td><td></td></tr></tbody></table>',
+        field("rtot", "Total Inverter Capacity (kVA):", value="0.000", readonly=True),
+        '<div class="section-title">Solar PV Modules Details</div>',
+        field("rdcr", "Search DCR Certificate No."), '<button type="button">Search</button>',
+        '<table><thead><tr><th>Manufacturer Name</th><th>Capacity/Rating (in Wp)</th><th>Quantity</th><th>Serial Numbers</th></tr></thead>'
+        '<tbody><tr><td colspan="4">No records found.</td></tr></tbody></table>',
+        field("rtotm", "Total PV Module Capacity (kWp):", value="0.000", readonly=True),
+        yesno("chp", "Installation done by an Authorized Channel Partner:*")],
+        {"rph": "phase", "rim": "=Polycab", "rikva": "inverter_kw", "riq": "inverter_qty", "rdcr": "dcr_cert_no",
+         "rtot": "=0.000", "rtotm": "=0.000", "radio:chp": ""}),
     # the customer login's own forms, from the 7 Nov 2026 recording: the account number is always the person's
     "subsidy-bank": ("Subsidy bank details, customer login, 7 Nov 2026 recording", [
         field("atype", "Account Type*", "select", options=["Savings", "Current"]),
@@ -204,7 +222,8 @@ async def main():
                         "roof_load_ok": "Yes", "shadow_free": "Yes", "site_visited": "No", "invoice_no": "INV/26-27/0601",
                         "module_serials": "TLRL26A0000001\nTLRL26A0000002", "module_count": "2", "module_wp": "550",
                         "module_make": "Premier Energies", "inverter_kw": "1.1", "inverter_make": "Polycab PSIS-1K",
-                        "phase": "Single phase", "dcr_cert_no": "1234-5678-9012-3456"}, "test")
+                        "phase": "Single phase", "dcr_cert_no": "1234-5678-9012-3456",
+                        "inverter_qty": "1"}, "test")
     values = sup.get(f"/api/registration/{CID}").json()["values"]
     key = sup.post("/api/copilot/key").json()["key"]
 
@@ -254,7 +273,7 @@ async def main():
                         if not got:
                             wrong.append(f"{fid} should take its only option")
                         continue
-                    if fid == "ph":  # the portal's wording for the record's "Single phase"
+                    if fid in ("ph", "rph"):  # the portal's wording for the record's "Single phase"
                         want_v = "Single Phase"
                         if got != want_v:
                             wrong.append(f"ph expected {want_v}, got '{got}'")

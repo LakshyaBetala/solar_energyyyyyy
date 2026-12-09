@@ -156,7 +156,8 @@ def sign_get(token: str, request: Request, error: str = ""):
     saved = closeout.signature("consumer", cid)
     rows = "".join(f"""<div class="doc"><input type="checkbox" name="approve" value="{e(k)}" id="a_{e(k)}">
 <label class="t" for="a_{e(k)}" style="margin:0;font-weight:500">{e(titles[k])}</label>
-<a href="/sign/{e(token)}/doc/{e(k)}" target="_blank" rel="noopener">Read / वाचा</a></div>""" for k in docs)
+<a href="/sign/{e(token)}/doc/{e(k)}" target="_blank" rel="noopener">Read / वाचा</a></div>""" for k in docs
+        if k in closeout.TEMPLATES)   # a link sent before the net agreement stopped needing its own approval
     if saved:
         pad = f"""<div class="card"><label style="margin-top:0">Your saved signature
 <span class="mr">तुमची जतन केलेली सही</span></label>
@@ -241,7 +242,7 @@ def sign_doc(token: str, key: str, request: Request):
     r, stop = load(token)
     if stop:
         return stop
-    if not verified(request, r) or key not in json.loads(r["docs"]):
+    if not verified(request, r) or key not in json.loads(r["docs"]) or key not in closeout.TEMPLATES:
         return message("Not available", "उपलब्ध नाही", "Open the link from the start.", 403)
     # show the copy kept when the link was sent, so what they read is what they approve
     shown = closeout.snapshot_html(token, key, r["customer_id"]) or closeout.unsigned_html(key, r["customer_id"])
@@ -260,7 +261,7 @@ async def sign_post(token: str, request: Request):
         return RedirectResponse(f"/sign/{token}", 303)
     form = await request.form()
     cid, docs = r["customer_id"], json.loads(r["docs"])
-    approve = [k for k in form.getlist("approve") if k in docs]
+    approve = [k for k in form.getlist("approve") if k in docs and k in closeout.TEMPLATES]
     name = (form.get("name") or "").strip()
     back = lambda msg: go_back(token, msg)
     if not approve:

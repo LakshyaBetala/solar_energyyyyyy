@@ -497,14 +497,26 @@ async def main():
         await panel_says(ins, "Fill")
         await fill(ins)
         row = lambda n: ins.input_value(f'[name="{n}"]')
-        got = {k: await row(n) for k, n in (("ikw", "inv_kw_0"), ("iq", "inv_qty_0"), ("im", "inv_make_0"), ("mwp", "mod_wp_0"),
-                                           ("mq", "mod_qty_0"), ("mm", "mod_make_0"), ("ikw2", "inv_kw_1"), ("mwp2", "mod_wp_1"))}
-        check("step 2: inverter and module rows from the record; the second rows left empty",
-              got == {"ikw": "3", "iq": "1", "im": "Polycab PSIS-3K", "mwp": "550", "mq": "6", "mm": "Premier Energies", "ikw2": "", "mwp2": ""}, str(got))
-        check("step 2: serial numbers and the DCR certificate number filled",
-              (await row("mod_serial_0")).split("\n") == SERIALS and await row("inv_serial_0") == "PSIS3K26A04411"
-              and await ins.input_value("#dcrNo") == cert)
+        # the live step 2 (client call, 6 Dec 2026): inverter grid, its serial in a dialog, the panels fetched by the DCR number
+        got = {k: await row(n) for k, n in (("im", "inv_make_0"), ("ikw", "inv_kw_0"), ("iq", "inv_qty_0"))}
+        check("step 2: inverter make (picked from the list), kVA and quantity from the record",
+              got == {"im": "Polycab", "ikw": "3", "iq": "1"}, str(got))
+        check("step 2: the serial dialog is left for the owner to open", not await ins.locator("#invSerialDlg").count())
+        await ins.click("button:has-text('+ Add Serial Number')", force=True)   # the owner opens it; the co-pilot fills the box in the dialog
+        try:
+            await ins.wait_for_function("(document.querySelector('[name=inv_serial_0]') || {}).value", timeout=12000)
+        except Exception:
+            await fill(ins)
+        check("step 2: the inverter serial filled in the dialog", await row("inv_serial_0") == "PSIS3K26A04411", await row("inv_serial_0"))
+        await ins.click("#invSerialDlg >> text=Save", force=True)
+        check("step 2: the DCR certificate number typed; Search and the channel-partner question left to the owner",
+              await ins.input_value("#dcrNo") == cert and not await ins.evaluate("!!document.querySelector('input[name=partner]:checked')"))
         check("step 2: phase matched to the portal's wording", await ins.input_value("#phase") == "Single Phase")
+        await ins.click("#btnSearch")   # the owner presses Search: the portal fills the panel rows from the certificate
+        await ins.wait_for_selector("text=Total PV Module Capacity")
+        body = await ins.inner_text("body")
+        check("step 2: Search fetched the six panels from the certificate", all(x in body for x in SERIALS), body[-300:])
+        await ins.check('input[name="partner"][value="N"]')
         await ins.click("#btnStep")
         await ins.wait_for_selector("#plant")
         await panel_says(ins, "attach 1 file")
@@ -552,13 +564,27 @@ async def main():
         g = sup.get(f"/api/closeout/{cid}").json()
         if any(x["key"] == "datasheet" and x["state"] == "missing" for x in g["docs"]):
             sup.post(f"/api/closeout/{cid}/datasheet", files={"file": ("ds.pdf", closeout._demo_datasheet(g["data"]), "application/pdf")})
+        nst = next(x for x in closeout.status(cid) if x["key"] == "net_agreement")
+        check("slot 4 waits for the Net Metering Agreement from PM Surya Ghar, before the customer's e-sign",
+              not g["net_agreement"] and nst["state"] == "missing" and "PM Surya Ghar" in nst["note"], str(nst))
+        r = sup.post(f"/api/closeout/{cid}/net_agreement", files={"file": ("nma.pdf", b"not a pdf", "application/pdf")})
+        check("a file that is not a PDF is refused for slot 4", r.status_code == 400, r.text[:100])
+        sup.post(f"/api/closeout/{cid}/net_agreement", files={"file": ("nma.pdf", closeout._demo_nma(g["customer"]), "application/pdf")}).raise_for_status()
         url = sup.post(f"/api/closeout/{cid}/sign", json={}).json()["url"]
-        page = customer_signs(url, ["wcr", "annexure1", "net_agreement"])
-        check("the customer e-signs the three documents they sign (signature saved once, reused)", "Thank you" in page)
+        page = customer_signs(url, ["wcr", "annexure1"])
+        check("the customer e-signs the WCR and Annexure-I (signature saved once, reused)", "Thank you" in page)
         built = sup.post(f"/api/closeout/{cid}/build").json()
         ms = [x for x in built if x["slot"]]
         check("all six MSEDCL documents generated, each a PDF under 300 KB", all(x["bytes"] and x["bytes"] <= 300 * 1024 for x in ms),
               ", ".join(f"{x['key']} {(x['bytes'] or 0) // 1024} KB" for x in ms))
+        import fitz
+        from app import vault
+        nma = fitz.open(stream=vault.read(closeout.path_for(cid, "net_agreement")), filetype="pdf")
+        end = nma[-1].search_for("specified above")
+        img = nma[-1].get_image_rects(nma[-1].get_images()[0][0]) if nma[-1].get_images() else []
+        check("slot 4 is the portal's 4-page agreement, signed with the saved signature under its closing line",
+              len(nma) == 4 and not nma[0].get_images() and bool(end and img) and img[0].y0 > end[-1].y1
+              and "Signature of the Eligible Consumer" in nma[-1].get_text(), f"{len(nma)} pages, text end {end}, image {img}")
         ml = await ctx.new_page()
         await ml.goto(f"{BASE}/msedcl/")
         await ml.fill("#userIdField", "vendor"); await ml.fill('input[name="password"]', "demo")

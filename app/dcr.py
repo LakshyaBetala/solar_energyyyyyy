@@ -16,6 +16,8 @@ router = APIRouter(prefix="/dcr")
 e = html.escape
 SESSIONS = set()
 APP_FORMAT = re.compile(r"^NP-[A-Z0-9]{4,}-\d{5,}$")
+SCHEMES = ["B2B (For Manufacturer or Reseller)", "CPSU Scheme Phase II", "Others", "PM Surya Ghar: Muft Bijli Yojana",
+           "PM-KUSUM"]
 STATES = ["Andaman and Nicobar Islands (35)", "Andhra Pradesh (28)", "Gujarat (24)", "Karnataka (29)",
           "Madhya Pradesh (23)", "Maharashtra (27)", "Rajasthan (08)", "Telangana (36)"]
 CSS = """body{margin:0;font:13px Arial,sans-serif;color:#222;background:#F4F6F8}.top{background:#fff;display:flex;
@@ -84,7 +86,7 @@ def b2c(request: Request, error: str = "", cert: str = ""):
         if c:
             n = len(json.loads(c["serials"]))
             return shell(f"""<h2>DCR DETAILS (B2C)</h2><div class="ok">DCR Certificate generated successfully.</div>
-<table><tr><td>Certificate Number</td><td><b id="certNo">{e(c['cert_no'])}</b></td></tr>
+<table><tr><td>Certificate Number</td><td><b id="certNo">{e(c['cert_no'])}</b> (B2C) Revision : 00</td></tr>
 <tr><td>Consumer Application Number</td><td>{e(c['application_no'])}</td></tr>
 <tr><td>Customer Name</td><td>{e(c['customer_name'])}</td></tr><tr><td>Quantity</td><td>{n}</td></tr></table>
 <p><a href="/dcr/cert/{e(c['cert_no'])}.pdf" class="btn">Download Certificate</a></p>""")
@@ -95,7 +97,7 @@ def b2c(request: Request, error: str = "", cert: str = ""):
 {field('it', 'Item Type', f'<select id="it" name="item">{opt(["Solar Panels"])}</select>')}
 {field('po', 'Purchase Order Ref', '<input id="po" name="po" placeholder="Enter Customer PO Ref">')}
 {field('pn', 'Project Name', '<input id="pn" name="project" placeholder="Enter Customer Project Ref (Optional)">')}
-{field('ss', 'Subsidy Scheme', f'<select id="ss" name="scheme">{opt(["PM Surya Ghar: Muft Bijli Yojana"])}</select>')}
+{field('ss', 'Subsidy Scheme', f'<select id="ss" name="scheme">{opt(SCHEMES)}</select>')}
 <div class="fg"><label for="can">Consumer Application Number</label><input id="can" name="app_no" placeholder="e.g. NP-RJJOV25-5119272">
 <div class="hint">Only Enter Application Number in format: NP-XXXXXNN-NNNNNNN (e.g. NP-RJJOV25-5119272)</div></div>
 {field('cn', 'Customer Name', '<input id="cn" name="name" placeholder="Enter Customer Name">')}
@@ -109,7 +111,7 @@ def b2c(request: Request, error: str = "", cert: str = ""):
 {field('dt', 'Date', '<input id="dt" type="date" name="date">')}
 {field('pan', 'Panel Numbers (Enter Or Upload Via Excel)', '<textarea id="pan" name="panels" rows="4"></textarea>')}
 {field('xl', 'Upload Excel (Column A Row 2 Onwards Data Will Read)', '<input id="xl" type="file" name="excel" accept=".xlsx">')}
-{field('qty', 'Quantity', '<input id="qty" name="qty">')}
+{field('qty', 'Quantity', '<input id="qty" name="qty"> Nos')}
 {field('rm', 'Remarks', '<input id="rm" name="remarks">')}</div>
 <p><button class="btn" id="btnDcr">Submit</button></p></form>""")
 
@@ -127,6 +129,8 @@ async def b2c_post(request: Request, excel: UploadFile = File(None)):
                    ("state", "Customer State"), ("invoice", "Invoice Number / E-Way Bill")):
         if not (f.get(k) or "").strip():
             return back(f"{lbl} is required")
+    if f.get("scheme") not in SCHEMES:
+        return back("Select a Subsidy Scheme from the list")
     if not re.fullmatch(r"[6-9]\d{9}", (f.get("mobile") or "").strip()):
         return back("Enter a valid 10 digit Consumer Mobile")
     serials = [x.strip().upper() for x in re.split(r"[\s,;]+", f.get("panels") or "") if x.strip()]
@@ -150,8 +154,10 @@ async def b2c_post(request: Request, excel: UploadFile = File(None)):
     used = [s for s in serials if stock[s]["used_by"]]
     if used:
         return back("Panel Numbers already used in another certificate: " + ", ".join(used[:5]))
+    # the live portal's number: 16 digits in four groups (client call, 6 Dec 2026); the sandbox counts up
     n = (db.one("SELECT COUNT(*) k FROM dcr_certs")["k"] or 0) + 4512
-    cert = f"NISE-B2C-{datetime.now():%y}-{n:06d}"
+    d = f"1001{datetime.now():%Y}{n:08d}"
+    cert = "-".join(d[i:i + 4] for i in range(0, 16, 4))
     db.ex("INSERT INTO dcr_certs(cert_no,application_no,customer_name,serials,invoice,issued_at) VALUES(?,?,?,?,?,?)",
           (cert, app_no, f.get("name").strip(), json.dumps(serials), f.get("invoice").strip(), db.now()))
     for s in serials:

@@ -1146,7 +1146,7 @@ async function regAct(act) {
 const CO_STATE = {
   ready: ['ok', 'Ready'], missing: ['warn', 'Missing data'], blocked: ['bad', 'Blocked'],
   needs_approval: ['info', 'Customer to sign'], changed: ['warn', 'Changed, re-approve'],
-  needs_vendor_sig: ['warn', 'Company signature']
+  needs_vendor_sig: ['warn', 'Company signature'], waiting: ['info', 'Waits for the customer signature']
 };
 const CO_SELECT = { get rts_cost() { return costOpts().map(String); }, phase: ['Single phase', 'Three phase'], lightning_arrester: ['Yes', 'No'], protection_checks: ['Yes', 'No'] };
 const MSEDCL_URL = '/msedcl/'; // sandbox; the live build opens https://rts.mahadiscom.in/RoofTopSolarVendor/
@@ -1258,6 +1258,9 @@ VIEWS.closeout = () => {
           <div class="sub">Datasheet: ${has('datasheet') ? 'in the library, reused for every customer with this module and inverter'
             : esc(g.docs.find(x => x.key === 'datasheet').note || 'needs the module and inverter make')}</div>
           <label class="btn sm">Upload datasheet PDF<input type="file" id="coSheet" accept=".pdf" hidden></label>
+          <div class="sub">Net Metering Agreement (MSEDCL slot 4): ${g.net_agreement ? 'the PDF from PM Surya Ghar is in; Solara adds the signature of the customer at the end'
+            : 'download it from PM Surya Ghar (vendor login, My Application, View Application, Documents) and upload it here'}</div>
+          <label class="btn sm">${g.net_agreement ? 'Replace' : 'Upload'} the portal's agreement PDF<input type="file" id="coNma" accept=".pdf" hidden></label>
         </div></div>
       </div>
 
@@ -1348,7 +1351,7 @@ async function coUpload(kind, file) {
   try {
     const r = await fetch(`/api/closeout/${S.coCid}/${kind}`, { method: 'POST', body: fd });
     const j = await r.json(); if (!r.ok) throw new Error(j.detail || r.statusText);
-    toast(kind === 'photo' ? `Photo saved. GPS ${j.lat}, ${j.lng}` : `Datasheet saved at ${Math.round(j.bytes / 1024)} KB`);
+    toast(kind === 'photo' ? `Photo saved. GPS ${j.lat}, ${j.lng}` : `${kind === 'datasheet' ? 'Datasheet' : 'Net Metering Agreement'} saved at ${Math.round(j.bytes / 1024)} KB`);
     await loadCo();
   } catch (err) { toast(err.message, true); }
 }
@@ -2333,6 +2336,7 @@ document.addEventListener('change', async e => {
     closeModal(); instReview(e.target.value).catch(err => toast(err.message, true));
   }
   if (e.target.id === 'coSheet' && e.target.files[0]) coUpload('datasheet', e.target.files[0]);
+  if (e.target.id === 'coNma' && e.target.files[0]) coUpload('net_agreement', e.target.files[0]);
 });
 $('#loginForm').addEventListener('submit', e => { e.preventDefault(); login($('#u').value, $('#p').value); });
 $('#setupForm').addEventListener('submit', async e => {

@@ -197,7 +197,7 @@ def mark(cid, step, user, ref=None):
         closeout.mark(cid, who, loan_at=db.now())
     elif step == "dcr":
         cert = (ref or "").strip().upper()
-        if len([ch for ch in cert if ch.isalnum()]) < 6:
+        if len([ch for ch in cert if ch.isalnum()]) < 6 or sum(ch.isdigit() for ch in cert) < 4:   # a word ("SEARCH") is no number
             raise ValueError("enter the DCR certificate number as shown on the portal")
         other = next((r["customer_id"] for r in db.q("SELECT customer_id, data FROM closeout WHERE customer_id<>?", (cid,))
                       if json.loads(r["data"]).get("dcr_cert_no", "").upper() == cert), None)

@@ -28,6 +28,7 @@ def reset(wipe_files=True):
         for sub in ("labels", "receipts"):
             shutil.rmtree(d / sub, ignore_errors=True)
         (d / "site_photo.jpg").unlink(missing_ok=True)
+        (d / "net_metering_portal.pdf").unlink(missing_ok=True)
     from . import closeout, dcr
     closeout.demo_assets()
     dcr.seed_stock()

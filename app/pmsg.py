@@ -36,6 +36,7 @@ th,td{padding:8px 10px;border-bottom:1px solid #E5EAF0;text-align:left;font-size
 .fg input[readonly]{background:#F3F6FA}.hint{font-size:10.5px;color:#1B4F8C;margin-top:3px}
 .ok{background:#E6F6EE;color:#13603B;padding:9px 12px;border-radius:6px;margin-bottom:10px}
 .err{background:#FDECEA;color:#8A1C12;padding:9px 12px;border-radius:6px;margin-bottom:10px}
+.sec{background:#DCE6F2;color:#1B4F8C;font-weight:600;padding:7px 10px;border-radius:5px;margin:14px 0 8px}
 .sandbox{background:#8E231B;color:#fff;font-size:9.5px;letter-spacing:.14em;text-transform:uppercase;padding:3px;text-align:center}"""
 
 
@@ -274,6 +275,67 @@ def _rows(prefix, n, cols):
     return f"<table><tr>{head}</tr>{body}</table>"
 
 
+CERT_FORMAT = re.compile(r"^\d{4}-\d{4}-\d{4}-\d{4}$")
+INV_MAKERS = ["Deye", "Growatt", "Havells", "Luminous", "Polycab", "Solis", "Sungrow", "UTL", "Waaree"]
+
+
+def _cert_panel(app):
+    """The panel make and wattage the national portal reads from the certificate; the sandbox takes them from the
+    customer's record."""
+    from . import closeout
+    c = db.one("SELECT id FROM customers WHERE application_no=?", (app,))
+    d = closeout.data(c["id"])[1] if c else {}
+    try:
+        wp = float(d.get("module_wp") or 0)
+    except ValueError:
+        wp = 0
+    return d.get("module_make") or "", wp
+
+
+def _step2(data):
+    """Step 02 as on the live portal (client call, 6 Dec 2026): an inverter grid whose serials go in a dialog, the
+    panels fetched by the 16-digit DCR certificate number, and the channel-partner question."""
+    sel = lambda v, opts: "".join(f"<option{' selected' if v == o else ''}>{e(o)}</option>" for o in opts)
+    sn = data.get("serials") or []
+    mods = (f"<tr><td>{e(data.get('module_make', ''))}</td><td>{data.get('module_wp', 0):g}</td><td>{len(sn)}</td>"
+            f"<td>{'<br>'.join(e(x) for x in sn)}</td></tr>") if sn else '<tr><td colspan="4">No records found.</td></tr>'
+    try:
+        tot = float(data.get("inv_kw") or 0) * int(data.get("inv_qty") or 0)
+    except ValueError:
+        tot = 0
+    chk = lambda v: " checked" if data.get("partner") == v else ""
+    dlg = f"""<div role="dialog" id="invSerialDlg" class="dlg"><h4>Add Serial Number for Inverter</h4>
+<input type="text" name="inv_serial_0" aria-label="Add Serial Number" value="{e(' '.join(data.get('inv_serials') or []))}">
+<p><button type="button" class="btn" onclick="this.closest('[role=dialog]').hidden=true">Save</button></p></div>"""
+    return f"""<div class="fg" style="max-width:300px"><label for="phase">Phase of Solar Inverter:*</label>
+<select id="phase" name="phase"><option value="">Select Solar Connection</option>{sel(data.get('phase'), ('Single Phase', 'Three Phase'))}</select></div>
+<div class="sec">Solar Inverter Details</div><p style="text-align:right"><button type="button" class="btn">Add Row</button></p>
+<table><tr><th>Manufacturer Name</th><th>Capacity/Rating (in kVA)</th><th>Quantity</th><th>Serial Numbers</th><th></th></tr>
+<tr><td><select name="inv_make_0"><option value="">Select Manufacturer</option>{sel(data.get('inv_make'), INV_MAKERS)}</select></td>
+<td><input type="text" name="inv_kw_0" value="{e(data.get('inv_kw', ''))}"></td>
+<td><input type="text" name="inv_qty_0" value="{e(data.get('inv_qty', ''))}"></td>
+<td><button type="button" class="btn" onclick="openSerial()">+ Add Serial Number</button>
+<span id="invSerials">{e(', '.join(data.get('inv_serials') or []))}</span></td><td></td></tr></table>
+<div id="invSerialSlot">{dlg.replace('<div role', '<div hidden role') if data.get('inv_serials') else ''}</div>
+<template id="invSerialTpl">{dlg}</template>
+<script>function openSerial() {{   // the portal draws the dialog when the button is pressed, as PrimeNG does
+  const d = document.getElementById('invSerialDlg');
+  if (d) d.hidden = false; else document.getElementById('invSerialSlot').append(document.getElementById('invSerialTpl').content.cloneNode(true));
+}}</script>
+<p>Total Inverter Capacity (kVA): <b>{tot:.3f}</b></p>
+<div class="sec">Solar PV Modules Details</div>
+<div class="fg" style="max-width:340px"><label for="dcrNo">Search DCR Certificate No.</label>
+<input type="text" id="dcrNo" name="dcr" placeholder="9999-9999-9999-9999" value="{e(data.get('dcr_typed') or data.get('dcr', ''))}"></div>
+<p><button type="submit" class="btn" id="btnSearch" formaction="?app={e(data.get('_app', ''))}&step=2&search=1">Search</button></p>
+<p class="hint">Note: DCR Certificate once searched in National Portal cannot be modified on DCR Portal. You are requested
+to verify the correctness of certificate on DCR Portal before searching.</p>
+<table><tr><th>Manufacturer Name</th><th>Capacity/Rating (in Wp)</th><th>Quantity</th><th>Serial Numbers</th></tr>{mods}</table>
+<p>Total PV Module Capacity (kWp): <b>{data.get('capacity_kw', 0):.3f}</b></p>
+<div class="fg"><label>Installation done by an Authorized Channel Partner:<span style="color:#C00">*</span></label>
+<label style="display:inline"><input type="radio" name="partner" value="Y"{chk('Y')}> Yes</label>
+<label style="display:inline"><input type="radio" name="partner" value="N"{chk('N')}> No</label></div>"""
+
+
 @router.get("/install", response_class=HTMLResponse)
 def install(app: str, step: int = 1, error: str = "", done: int = 0):
     a = _app(app)
@@ -286,6 +348,7 @@ def install(app: str, step: int = 1, error: str = "", done: int = 0):
         return shell("applications", _install_head(a) + '<div class="ok">Installation details submitted successfully. '
                      'The consumer has to accept them from the consumer login.</div>')
     data = json.loads(ins["install"] or "{}")
+    data["_app"] = app
     msg = f'<div class="err">{e(error)}</div>' if error else ""
     loc = data.get("location", "")
     head = _install_head(a) + f"""<div class="fg" style="max-width:300px"><label for="locType">Type of Location*</label>
@@ -300,18 +363,15 @@ def install(app: str, step: int = 1, error: str = "", done: int = 0):
 <div class="fg"><label for="lat">Latitude:*</label><input type="text" id="lat" name="lat" value="{e(data.get('lat', '0.00'))}"></div>
 <div class="fg"><label for="lng">Enter longitude:*</label><input type="text" id="lng" name="lng" value="{e(data.get('lng', '0.00'))}"></div></div>"""
     elif step == 2:
-        body = f"""<div class="fg" style="max-width:300px"><label for="phase">Phase of Solar Inverter*</label>
-<select id="phase" name="phase"><option value="">Select</option><option>Single Phase</option><option>Three Phase</option></select></div>
-<h3>Solar Inverter Details</h3>{_rows('inv', 3, [('Capacity/Rating(in kW) of each inverter', 'kw'), ('Quantity of Inverter', 'qty'), ('Manufacturer of Inverter', 'make')])}
-<h3>Solar PV Modules Details</h3>{_rows('mod', 3, [('Capacity/Rating(in Wp) of each Solar PV Module', 'wp'), ('Quantity of Solar PV Module', 'qty'), ('Manufacturer of Solar PV Module', 'make')])}
-<div class="fg" style="max-width:340px"><label for="dcrNo">DCR Certificate Number:*</label><input type="text" id="dcrNo" name="dcr"></div>"""
+        body = _step2(data)
     elif step == 3:
         body = """<h3>Plant Photo &amp; Documents</h3><div class="fg"><label for="plant">Upload Plant Photo with Geo Coordinates:* (JPG, max 500 KB)</label>
 <input type="file" id="plant" name="plant" accept=".jpg,.jpeg"></div>"""
     elif step == 4:
         body = "<h3>Protection Checklist</h3><div class='grid'>" + "".join(yesno(k, t) for k, t in CHECKS) + "</div>"
     else:
-        rows = "".join(f"<tr><td>{e(k)}</td><td>{e(str(v))}</td></tr>" for k, v in data.items() if k != "serials")
+        rows = "".join(f"<tr><td>{e(k)}</td><td>{e(', '.join(v) if isinstance(v, list) else str(v))}</td></tr>"
+                       for k, v in data.items() if k != "serials" and not k.startswith("_") and k != "dcr_typed")
         body = f"""<h3>Final Submission</h3><table>{rows}</table>
 <p><label><input type="checkbox" name="declare" value="1"> I hereby declare that the information furnished above is true
 and the installation conforms to the technical specifications of the scheme.</label></p>"""
@@ -321,7 +381,7 @@ enctype="multipart/form-data">{body}<p style="text-align:right"><button class="b
 
 
 @router.post("/install")
-async def install_post(request: Request, app: str, step: int = 1):
+async def install_post(request: Request, app: str, step: int = 1, search: int = 0):
     a = _app(app)
     ins = _ins(app)
     if not a or not ins["sfr_at"] or ins["install_at"]:
@@ -343,28 +403,44 @@ async def install_post(request: Request, app: str, step: int = 1):
             return back("Enter the name of the vendor")
         data.update(vendor=form.get("vendor").strip(), lat=lat, lng=lng)
     elif step == 2:
-        if form.get("phase") not in ("Single Phase", "Three Phase"):
+        data.update(phase=form.get("phase") or "", inv_make=(form.get("inv_make_0") or "").strip(),
+                    inv_kw=(form.get("inv_kw_0") or "").strip(), inv_qty=(form.get("inv_qty_0") or "").strip(),
+                    inv_serials=[x for x in re.split(r"[\s,;]+", form.get("inv_serial_0") or "") if x],
+                    partner=form.get("partner") or "", dcr_typed=(form.get("dcr") or "").strip())
+        _save_ins(app, install=json.dumps(data))   # a refused step keeps what was typed, as the portal does
+        if search:   # the portal fetches the panels from the certificate; nothing else is checked yet
+            no = (form.get("dcr") or "").strip()
+            cert = db.one("SELECT * FROM dcr_certs WHERE cert_no=?", (no,)) if CERT_FORMAT.match(no) else None
+            if not cert:
+                _save_ins(app, install=json.dumps(data))
+                return back("Enter a valid 16 digit DCR Certificate No. (9999-9999-9999-9999) issued on the DCR portal")
+            if cert["application_no"] != app:
+                _save_ins(app, install=json.dumps(data))
+                return back("This DCR Certificate is issued for another application")
+            make, wp = _cert_panel(app)
+            sn = json.loads(cert["serials"])
+            data.update(dcr=cert["cert_no"], module_make=make, module_wp=wp, module_qty=len(sn), serials=sn,
+                        capacity_kw=round((wp or 0) * len(sn) / 1000, 3))
+            _save_ins(app, install=json.dumps(data))
+            return RedirectResponse(f"/pmsg/vendor/install?app={app}&step=2", 303)
+        if data["phase"] not in ("Single Phase", "Three Phase"):
             return back("Select the phase of the solar inverter")
         try:
-            inv = float(form.get("inv_kw_0") or 0) * int(form.get("inv_qty_0") or 0)
-            wp, qty = float(form.get("mod_wp_0") or 0), int(form.get("mod_qty_0") or 0)
+            kva, qty = float(data["inv_kw"] or 0), int(data["inv_qty"] or 0)
         except ValueError:
-            return back("Ratings and quantities must be numbers")
-        if inv <= 0 or not (form.get("inv_make_0") or "").strip():
-            return back("Enter the inverter rating, quantity and manufacturer")
-        if wp <= 0 or qty <= 0 or not (form.get("mod_make_0") or "").strip():
-            return back("Enter the module rating, quantity and manufacturer")
-        sn = [x for x in re.split(r"[\s,;]+", form.get("mod_serial_0") or "") if x]
-        if len(sn) != qty:
-            return back(f"Add {qty} serial numbers for the PV modules ({len(sn)} entered)")
-        cert = db.one("SELECT * FROM dcr_certs WHERE cert_no=?", ((form.get("dcr") or "").strip().upper(),))
-        if not cert:
-            return back("DCR certificate number not found on the DCR portal")
-        if set(sn) - set(json.loads(cert["serials"])):
-            return back("Module serial numbers do not match the DCR certificate")
-        data.update(phase=form.get("phase"), inverter_kw=inv, inverter_make=form.get("inv_make_0").strip(),
-                    module_wp=wp, module_qty=qty, module_make=form.get("mod_make_0").strip(),
-                    dcr=cert["cert_no"], serials=sn, capacity_kw=round(wp * qty / 1000, 2))
+            return back("Capacity and quantity must be numbers")
+        if kva <= 0 or qty <= 0 or not data["inv_make"]:
+            return back("Add a row with the inverter manufacturer, capacity and quantity")
+        if len(data["inv_serials"]) != qty:
+            _save_ins(app, install=json.dumps(data))
+            return back("The number of serial numbers should be same as the number mentioned in the quantity field.")
+        if not data.get("dcr"):
+            _save_ins(app, install=json.dumps(data))
+            return back("Search the DCR Certificate No. to fetch the solar PV module details")
+        if data["partner"] not in ("Y", "N"):
+            _save_ins(app, install=json.dumps(data))
+            return back("Answer: Installation done by an Authorized Channel Partner")
+        data.update(inverter_kw=kva * qty, inverter_make=data["inv_make"])
     elif step == 3:
         f = form.get("plant")
         b = await f.read() if f is not None and getattr(f, "filename", "") else b""

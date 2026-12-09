@@ -106,7 +106,7 @@ def main_http():
 
     st = states(op)
     check("before the customer signs, their documents wait for approval",
-          all(st[k] == "needs_approval" for k in ("agreement", "wcr", "annexure1", "net_agreement")), str(st))
+          all(st[k] == "needs_approval" for k in ("agreement", "wcr", "annexure1")) and st["net_agreement"] == "waiting", str(st))
     check("vendor-only DCR declaration, datasheet and photo are ready",
           all(st[k] == "ready" for k in ("dcr_decl", "datasheet", "site_photo")), str(st))
 
@@ -115,8 +115,8 @@ def main_http():
     url = s["url"]
     check("send-for-signature makes a link and a WhatsApp message to the customer's number",
           "/sign/" in url and (s["whatsapp"] or "").startswith("https://wa.me/919028144520"), s["whatsapp"])
-    check("the request covers the four customer-signed documents",
-          sorted(s["docs"]) == ["agreement", "annexure1", "net_agreement", "wcr"], str(s["docs"]))
+    check("the request covers the three documents the customer reads; the net agreement reuses their signature",
+          sorted(s["docs"]) == ["agreement", "annexure1", "wcr"], str(s["docs"]))
     with httpx.Client(timeout=60, follow_redirects=True) as pub:
         first = pub.get(url).text
         check("the link asks for the bill digits before showing anything",
@@ -256,7 +256,7 @@ async def main_ui():
         wa = await pg.get_attribute("a:has-text('Send on WhatsApp')", "href")
         check("send gives a link and a ready WhatsApp message", "/sign/" in url and wa.startswith("https://wa.me/91"))
         await pg.keyboard.press("Escape")
-        public_sign(url, CONSUMER[-4:], ["agreement", "wcr", "annexure1", "net_agreement"], drawn())
+        public_sign(url, CONSUMER[-4:], ["agreement", "wcr", "annexure1"], drawn())
         await pg.click('[data-co="SS-2048"]')
         await pg.wait_for_timeout(500)
         await pg.click(f'[data-co="{CID}"]')

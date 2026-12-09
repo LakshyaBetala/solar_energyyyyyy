@@ -1,6 +1,6 @@
 # KPI 1 audit test log
 
-Run 19 Nov 2026 21:26, `tests/k1_audit.py`. 119 of 119 cases pass.
+Run 09 Dec 2026 17:39, `tests/k1_audit.py`. 119 of 119 cases pass.
 
 | # | ID | Area | Input | Expected | Actual | Result |
 |---|---|---|---|---|---|---|
@@ -87,7 +87,7 @@ Run 19 Nov 2026 21:26, `tests/k1_audit.py`. 119 of 119 cases pass.
 | 81 | P3 | details | a customer with no email | not missing: the portal's email is optional (7 Nov recording) | ['consumer number', 'mobile', 'proposed capacity (kW)'] | PASS |
 | 82 | D14 | e-sign page | ?error= with crafted text | the text is not shown | checked | PASS |
 | 83 | M6 | e-sign page | wrong last-4 digits | told in English and Marathi, with the tries left | checked | PASS |
-| 84 | R10 | e-sign page | a 9000x9000 'signature' (20 KB) | refused in under 2 s, server keeps serving | 0.02s | PASS |
+| 84 | R10 | e-sign page | a 9000x9000 'signature' (20 KB) | refused in under 2 s, server keeps serving | 0.03s | PASS |
 | 85 | R7 | e-sign page | the customer signs as 'D’Souza Priya' (curly apostrophe) | signed | signed | PASS |
 | 86 | R9 | e-sign evidence | a link sent before copies were kept is signed | a copy is kept at signing; the agreement verifies | verified | PASS |
 | 87 | D15 | dashboard | GET /favicon.ico | no 404 | checked | PASS |
@@ -102,15 +102,15 @@ Run 19 Nov 2026 21:26, `tests/k1_audit.py`. 119 of 119 cases pass.
 | 96 | E2 | customer link | a viewer asks for a link | 403 | checked | PASS |
 | 97 | E2 | customer link | the customer sends the bill PDF | stored, read like an owner upload, and the page says received | (303, ['address', 'amount', 'avg_units', 'bill_mobile']) | PASS |
 | 98 | E2 | customer link | the page after the upload | the bill ticked, the Aadhaar asked for next; never the bill's contents | checked | PASS |
-| 99 | E2 | customer link | a document kind the link does not ask for | refused | /up/datoSpTp9v4b3GwP5dt34uKQ?err=type | PASS |
-| 100 | E2 | customer link | a wrong email | refused, nothing saved | /up/datoSpTp9v4b3GwP5dt34uKQ?err=email | PASS |
+| 99 | E2 | customer link | a document kind the link does not ask for | refused | /up/6hd4Hl-2awbVqhMSO8CygT3p?err=type | PASS |
+| 100 | E2 | customer link | a wrong email | refused, nothing saved | /up/6hd4Hl-2awbVqhMSO8CygT3p?err=email | PASS |
 | 101 | E2 | customer link | the customer types their email | saved on the record | link.c@example.com | PASS |
 | 102 | L2 | customer link | bill and email sent, Aadhaar not yet | one thing asked: the Aadhaar, step 2 of 3; not 'All done' | checked | PASS |
 | 103 | L1 | customer link | a link made while Solara runs on this computer | flagged: it will not open on the customer's phone | True | PASS |
 | 104 | L1 | customer link | SOLARA_PUBLIC_URL set to the internet address | links use that address | https://solara.example.in/up/abc | PASS |
 | 105 | L3 | dashboard | the dashboard's script file | the browser checks for a newer copy on every load | checked | PASS |
 | 106 | E2 | customer link | a made-up link | 404 | checked | PASS |
-| 107 | E2 | customer link | the 31st file on one link | refused; the owner sends a new link | /up/datoSpTp9v4b3GwP5dt34uKQ?err=many | PASS |
+| 107 | E2 | customer link | the 31st file on one link | refused; the owner sends a new link | /up/6hd4Hl-2awbVqhMSO8CygT3p?err=many | PASS |
 | 108 | E2 | customer link | after 7 days | 410, expired | checked | PASS |
 | 109 | E3 | co-pilot: My Application | a status Solara does not know, and a number on no customer | nothing marked; the status is reported | {'ok': True, 'updated': [], 'unknown': ['Something new (Pend | PASS |
 | 110 | E3 | co-pilot: My Application | the customer listed as 'Upload Agreement (Pending)' | marked accepted in Solara, no click | [{'id': 'SS-2070', 'name': 'List Customer', 'what': 'accepte | PASS |

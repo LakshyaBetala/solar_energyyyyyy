@@ -702,7 +702,8 @@ def closeout_get(cid: str, user=Depends(current)):
             "docs": [{**s, "bytes": made.get(s["key"])} for s in closeout.status(cid)],
             "capacity": closeout.capacity(d), "serial_count": len(closeout.serials(d)),
             "consumer_signature": bool(closeout.signature("consumer", cid)),
-            "vendor_signature": bool(closeout.signature("vendor")), "requests": reqs, "portals": portals(),
+            "vendor_signature": bool(closeout.signature("vendor")), "net_agreement": closeout.portal_nma(cid).exists(),
+            "requests": reqs, "portals": portals(),
             "choices": closeout.CHOICES, "forms": formats.state(cid)}
 
 
@@ -764,6 +765,16 @@ async def closeout_datasheet(cid: str, file: UploadFile = File(...), user=Depend
     except ValueError as ex:
         raise HTTPException(400, str(ex))
     db.audit(user["username"], user["role"], "Added datasheet to the library", cid, f"{size // 1024} KB")
+    return {"ok": True, "bytes": size}
+
+
+@app.post("/api/closeout/{cid}/net_agreement")
+async def closeout_net_agreement(cid: str, file: UploadFile = File(...), user=Depends(need("operator"))):
+    try:
+        size = closeout.save_net_agreement(_cid(cid), await file.read())
+    except ValueError as ex:
+        raise HTTPException(400, str(ex))
+    db.audit(user["username"], user["role"], "Added the portal's Net Metering Agreement", cid, f"{size // 1024} KB")
     return {"ok": True, "bytes": size}
 
 

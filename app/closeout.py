@@ -139,8 +139,9 @@ DOCS_SPEC = [  # key, MSEDCL upload slot (None: not an MSEDCL upload), title, si
     ("dcr_decl", 3, "Declaration of DCR", ("vendor",),
      ("module_make", "module_wp", "module_count", "module_serials", "cell_maker",
       "cell_invoice", "dcr_cert_no", "pmsg_app_no")),
-    ("net_agreement", 4, "Net Agreement Bond", ("consumer",),
-     ("install_date", "tariff", "module_wp", "module_count", "inverter_kw", "meter_serial")),
+    # the portal's PDF already carries every detail; the customer's saved e-sign signature goes on it (the client's
+    # terms with the customer allow its reuse), so it is not sent for approval on its own
+    ("net_agreement", 4, "Net Agreement Bond", (), ()),
     ("datasheet", 5, "Brochure/Datasheet of PV modules and inverter", (),
      ("module_make", "inverter_make")),
     ("site_photo", 6, "Photo of installed PV system with Geo Co-ordinates", (), ("lat",)),
@@ -460,28 +461,6 @@ documents and proof of the above will be provided as and when requested by MNRE.
                  body, d)
 
 
-def t_net_agreement(c, d, sig, V):
-    body = f"""<p>This agreement is entered into on {e(_date(d.get('install_date')))} between
-<b>{e(c['aadhaar_name'])}</b>, consumer number {e(c['consumer_no'])}, residing at
-{e(c['address'])}, {e(c['pin'])} (the eligible consumer), and the Maharashtra State Electricity
-Distribution Co. Ltd. (the distribution licensee), for net metering of the consumer's rooftop
-solar system.</p>
-{_rows([("Tariff category", d.get("tariff")), ("Solar system capacity (DC)", f"{capacity(d)} kWp"),
-        ("Inverter capacity (AC)", f"{d.get('inverter_kw')} kW"),
-        ("Generation meter serial no.", d.get("meter_serial")), ("Installer", V["name"])])}
-<ol><li>The consumer shall keep the system in line with the technical and safety standards
-notified by the Central Electricity Authority and the distribution licensee.</li>
-<li>The consumer shall provide the distribution licensee access to the metering and the system
-for inspection and testing.</li>
-<li>Energy exported and imported shall be measured by the net meter and billed as per the
-applicable regulations of the Maharashtra Electricity Regulatory Commission.</li>
-<li>The consumer shall not make changes to the system capacity without prior approval.</li>
-<li>Either party may terminate this agreement as provided in the applicable regulations.</li></ol>
-<div class="sigs">{_sig("Eligible consumer", "consumer", sig)}
-<div class="sig"><div class="ln"></div><div>For the distribution licensee</div></div></div>"""
-    return _page("Net metering connection agreement", "Rooftop solar system", body, d)
-
-
 def t_quotation(c, d, sig, V):
     cap = capacity(d) or c["kw"]
     rows = [("Customer", c["aadhaar_name"] or c["name"]), ("Consumer number", c["consumer_no"]),
@@ -517,7 +496,7 @@ def t_qc_report(c, d, sig, V):
 
 
 TEMPLATES = {"quotation": t_quotation, "qc_report": t_qc_report, "agreement": t_agreement, "wcr": t_wcr, "annexure1": t_annexure1,
-             "dcr_decl": t_dcr_decl, "net_agreement": t_net_agreement}
+             "dcr_decl": t_dcr_decl}
 
 
 def unsigned_html(key, cid):
@@ -737,6 +716,11 @@ def status(cid):
             st, note = "missing", "Add the site photo (coordinates alone are not enough)"
         elif key == "datasheet" and not (LIBRARY / f"{datasheet_key(d)}.pdf").exists():
             st, note = "missing", f"Upload the datasheet for {d['module_make']} + {d['inverter_make']} once"
+        elif key == "net_agreement" and not portal_nma(cid).exists():
+            st, note = "missing", ("Download the Net Metering Agreement from PM Surya Ghar (vendor login, My Application, "
+                                   "View Application, Documents) and upload it here")
+        elif key == "net_agreement" and not signature("consumer", cid):
+            st, note = "waiting", "Takes the customer's signature once they e-sign the WCR"
         elif key in TEMPLATES and blocked:
             st, note = "blocked", "Fix the checks above first"
         elif "consumer" in roles and not approval(cid, key):
@@ -861,6 +845,61 @@ def save_datasheet(cid, raw):
     return len(blob)
 
 
+def portal_nma(cid):
+    """MSEDCL slot 4: the Net Metering Agreement PM Surya Ghar makes for the customer (View Application, Documents),
+    as the owner downloaded it. Solara's own net agreement page is only the text the customer approves on e-sign."""
+    return DOCS / cid / "net_metering_portal.pdf"
+
+
+def save_net_agreement(cid, raw):
+    if not raw.startswith(b"%PDF"):
+        raise ValueError("the Net Metering Agreement must be the PDF downloaded from PM Surya Ghar")
+    try:
+        doc = fitz.open(stream=raw, filetype="pdf")
+    except Exception:
+        raise ValueError("the PDF could not be opened")
+    if doc.needs_pass or doc.page_count < 1:
+        raise ValueError("the PDF is locked with a password or has no pages")
+    doc.close()
+    portal_nma(cid).parent.mkdir(parents=True, exist_ok=True)
+    vault.write(portal_nma(cid), raw)
+    invalidate(cid)
+    return len(raw)
+
+
+def signed_nma(cid):
+    """The portal's agreement with the customer's saved signature at the end. Its last page has no signature box: the
+    text ends "Submission of this document by the consumer shall be deemed as an automatic agreement ... specified
+    above." (seen on the 6 Dec 2026 call), so the signature goes under the last line of text, on the right."""
+    from pathlib import Path
+    c, _ = data(cid)
+    s = signature("consumer", cid)
+    if not s:
+        raise PermissionError("the customer has not signed yet")
+    doc = fitz.open(stream=vault.read(portal_nma(cid)), filetype="pdf")
+    pg = doc[-1]
+    r = pg.rect
+    text = [b for b in pg.get_text("blocks") if b[4].strip()]
+    top = max((b[3] for b in text), default=r.height * 0.5) + 24
+    if top + 90 > r.height - 36:   # the text runs to the foot of the page: sign on a page of its own
+        pg = doc.new_page(width=r.width, height=r.height)
+        top = 72
+    box = fitz.Rect(r.width * 0.58, top, r.width * 0.90, top + 60)
+    pg.insert_image(box, stream=vault.read(Path(s["path"])), keep_proportion=True)
+    pg.insert_text((box.x0, box.y1 + 14), "Signature of the Eligible Consumer", fontsize=9)
+    pg.insert_text((box.x0, box.y1 + 27), c["aadhaar_name"] or c["name"], fontsize=9)
+    return doc.tobytes(garbage=3, deflate=True)
+
+
+def _demo_nma(c):
+    doc = fitz.open()
+    for i in range(4):
+        doc.new_page().insert_text((50, 60), f"Net Metering Agreement (sandbox) for {c['name']}, page {i + 1} of 4", fontsize=12)
+    doc[-1].insert_text((50, 300), "Submission of this document by the consumer shall be deemed as an automatic", fontsize=11)
+    doc[-1].insert_text((50, 316), "agreement to the terms, conditions, and declarations specified above.", fontsize=11)
+    return doc.tobytes()
+
+
 def _photo_html(c, d, jpeg):
     src = "data:image/jpeg;base64," + base64.b64encode(jpeg).decode()
     return _page("Photo of installed PV system", "with geo co-ordinates", f"""
@@ -894,6 +933,8 @@ async def build(cid, user):
             await b.close()
     if "datasheet" in ready:
         blobs["datasheet"] = vault.read(LIBRARY / f"{datasheet_key(d)}.pdf")
+    if "net_agreement" in ready:
+        blobs["net_agreement"] = signed_nma(cid)
     out = []
     for k, s in st.items():
         row = {**s, "bytes": None}
@@ -914,7 +955,7 @@ async def build(cid, user):
 
 
 def demo_assets(cid="SS-2042"):
-    """Sandbox only: a geotagged rooftop photo and a manufacturer datasheet for one seeded
+    """Sandbox only: a geotagged rooftop photo, a manufacturer datasheet and the portal's net agreement for one seeded
     customer, so the close-out screen can be walked end to end."""
     if not db.one("SELECT 1 FROM closeout WHERE customer_id=?", (cid,)):
         return
@@ -923,6 +964,8 @@ def demo_assets(cid="SS-2042"):
         save_photo(cid, _demo_photo(19.953214, 73.837105), "system")
     if not (LIBRARY / f"{datasheet_key(d)}.pdf").exists():
         save_datasheet(cid, _demo_datasheet(d))
+    if not portal_nma(cid).exists():
+        save_net_agreement(cid, _demo_nma(c))
 
 
 def _demo_photo(lat, lng, with_gps=True):

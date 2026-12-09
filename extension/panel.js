@@ -47,6 +47,7 @@
   const SECRET = /otp|captcha|human check|password|security code|verification code|aadha?ar ?(no|number|card)|\buid\b|virtual id|bank account (no|number)|confirm (bank )?account/;
   const RULES = [
     [/otp|captcha|human check|password|security code|verification code/, null],
+    [/\btotal (inverter|pv module) capacity\b/, null],                  // worked out by the portal (Submit Installation step 2)
     // The Aadhaar number Solara keeps, encrypted, from the card. A box that only mentions it ("mobile linked with Aadhaar
     // number", "name as per Aadhaar number") is about something else and falls to the rules below. "uid" alone is very
     // often a user id, so it is never filled.
@@ -112,8 +113,8 @@
     [/if any existing|existing (solar|installed)|already installed/, null],   // an earlier plant's capacity: not Solara's to say
     [/proposed (solar )?(rts |rooftop )?(plant )?capacity|(solar|rooftop) plant capacity/, 'capacity'],   // \"Proposed Solar Plant Capacity (kWp)\": the kW in Solara, not a module's Wp
     [/(capacity|rating).*inverter|inverter.*(capacity|rating)/, 'inverter_kw'],
-    [/quantity of (solar )?inverter|(no|number) of inverters?/, 'inverter_qty'],
-    [/manufacturer of (solar )?inverter|inverter (make|manufacturer)/, 'inverter_make'],
+    [/quantity of (solar )?inverter|(no|number) of inverters?|\bquantity\b.*\binverter\b/, 'inverter_qty'],
+    [/manufacturer of (solar )?inverter|inverter (make|manufacturer)|\bmanufacturer name\b.*\binverter\b/, 'inverter_make'],
     [/serial.*inverter|inverter serial/, 'inverter_serial'],
     [/(capacity|rating).*(wp|module)|module (capacity|wattage)/, 'module_wp'],
     [/quantity of (solar )?pv module|(no|number) of (pv )?modules|^quantity\b/, 'module_count'],
@@ -263,6 +264,9 @@
       const th = head && head !== tb.td.parentElement && head.children[tb.td.cellIndex];
       if (th) t.push(th.innerText);
       else if (tb.td.previousElementSibling) t.push(tb.td.previousElementSibling.innerText);
+      // Submit Installation step 2 (Dec 2026): the inverter table's columns are just "Manufacturer Name", "Capacity/Rating
+      // (in kVA)" and "Quantity" under a heading that is no H tag; kVA is only ever the inverter's
+      if (head && /\bkva\b/i.test(head.innerText) && /manufacturer|serial/i.test(head.innerText)) t.push('inverter');
       let h = tb.table.previousElementSibling;
       while (h && !/^H[1-6]$/.test(h.tagName) && !h.querySelector('h1,h2,h3,h4,h5,h6')) h = h.previousElementSibling;
       if (h) t.push(h.innerText);
@@ -277,6 +281,10 @@
         }
       }
     }
+    // "Add Serial Number for Inverter": the dialog's title says whose serial the box takes
+    const dlg = el.closest('[role=dialog],.p-dialog,.modal');
+    const dlgTitle = dlg ? ((dlg.querySelector('.p-dialog-title,.p-dialog-header,.modal-title,h1,h2,h3,h4,h5') || {}).innerText || '') : '';
+    if (/serial/i.test(dlgTitle) && /inverter/i.test(dlgTitle) && el.tagName === 'INPUT' && el.type === 'text') return 'inverter serial';
     if (otherPerson(el)) t.push('co applicant');
     return norm(t.join(' | ').replace(/([a-z])([A-Z])/g, '$1 $2').replace(/[_-]/g, ' '));
   }
@@ -1444,7 +1452,8 @@
     const t = root.innerText;
     const cert = labelled('Certificate Number', root, /^[A-Z0-9][A-Z0-9/-]{5,}$/) ||
       ((t.match(/certificate (?:no|number)\.?\s*[:.]?\s*([A-Z0-9][A-Z0-9/-]{5,})/i) || [])[1] || '');
-    if (cert && /dcr|generated/i.test(t) && (c.values.dcr_cert_no || '') !== cert.toUpperCase()) {
+    // a number has digits: "Search DCR Certificate No." on the installation page is followed by the word Search
+    if (cert && /\d{4}/.test(cert) && /dcr|generated/i.test(t) && (c.values.dcr_cert_no || '') !== cert.toUpperCase()) {
       const rep = await ask({ type: 'report', body: { customer_id: c.customer_id, event: 'dcr_cert', ref: cert, receipt: snapshot(), page: location.href } });
       return rep && rep.ok ? note(`DCR certificate <b>${esc(cert)}</b> saved in Solara, with the page as the receipt.`, '#5FD3A8')
         : note(esc((rep && rep.error) || 'Could not save the certificate number'), '#F2A6A0');
@@ -1665,8 +1674,10 @@
     const addSerial = t => [...t.querySelectorAll('button,a')].find(b => visible(b) && /add serial/i.test(b.innerText));
     const shut = [...root.querySelectorAll('table')].filter(t => addSerial(t) &&
       ![...t.querySelectorAll('textarea,input')].some(x => visible(x) && /serial/.test(labelOf(x))));
-    const closedSerial = shut.filter(t => inert(addSerial(t)));
-    const pressYourself = shut.length > closedSerial.length; // this portal's button might submit: the owner presses it
+    // pressed for the owner only when it opens a box already in the row; on the live portal (Dec 2026) it opens a
+    // dialog over the page, so the page is filled first and the owner opens it (the dialog is then filled by itself)
+    const closedSerial = shut.filter(t => inert(addSerial(t)) && [...t.querySelectorAll('textarea,input')].some(x => !visible(x) && /serial/.test(labelOf(x))));
+    const pressYourself = shut.length > closedSerial.length; // this portal's button might submit, or opens a dialog: the owner presses it
     const ready = new Set(c.files.map(f => f.key));
     // the customer's OTP (registration, Aadhaar) goes on Today as a call; the owner's own login OTP does not
     const ownLogin = [...root.querySelectorAll('input[type=password]')].some(el => !keptBox(el)) || els.some(el => /user ?id|username|register email|login/.test(labelOf(el)));
@@ -1794,7 +1805,7 @@
       }
       panel.dataset.fill = 'fields';
       let filled = 0, kept = 0, attached = 0;
-      const left = pressYourself ? ['press + Add Serial Number, then Fill again'] : [], done = [], failed = [];
+      const left = pressYourself ? ['press + Add Serial Number yourself: Solara fills the serial in the box that opens'] : [], done = [], failed = [];
       // live status on the island: one tile per value, each goes blue (typing), then green (done) or amber (needs you)
       ISL.phase = 'filling'; ISL.cust = { name: c.name, id: c.customer_id }; ISL.steps = [];
       ISL.tiles = [...customs.map(x => ({ k: x.key, l: shown(x.el), v: String(c.values[x.key] || ''), s: '' })),
@@ -2245,6 +2256,9 @@
   setInterval(async () => {
     if (watchBusy || fillBusy || pbActive || !isOwner() || startModal()) return;
     const sc = screenOf(document.body); if (!sc) return;
+    // the vendor's View Application shows the same words with nothing to type in (seen on the 6 Dec 2026 call)
+    if (![...scope().querySelectorAll('input,select,textarea')].some(el => visible(el) && !el.readOnly && !el.disabled && !panel.contains(el) &&
+      !['hidden', 'checkbox', 'radio', 'submit', 'button', 'file'].includes(el.type))) return;
     const sig = sc.name + '|' + location.href; if (screensDone.has(sig)) return;
     watchBusy = true;
     try {

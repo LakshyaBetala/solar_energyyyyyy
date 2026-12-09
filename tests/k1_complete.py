@@ -404,6 +404,7 @@ async def main():
     presses = set(re.findall(r"^    (\w+): \{ find:", code, re.M))   # the only buttons ever pressed for the owner
     check("the extension presses only the card, the vendor Yes, Fetch Details, and (opt-in, fully filled pages only) the forward button",
           presses == {"card", "vendor", "fetch", "forward"} and "autoSubmit" in code and "readyToPress" in code, str(presses))
+    # opener = the Material select trigger inside the same box (or the box itself): opens the list, never submits
     clicks = re.findall(r"(\w+(?:\[0\])?)\.dispatchEvent\(new MouseEvent", pick.group(0)) if pick else []
     sels = re.search(r"const boxOf = .*?\n", code).group(0) + re.search(r"const OPTS = .*?\n", code).group(0)
     # the other clicks, each a field value and never a submission: the Yes/No radio answer taken from the
@@ -422,7 +423,7 @@ async def main():
           and re.search(r"Upload Agreement\|Site Feasibility Report\)\$/\.test\(sc0\.name\) && MODE !== 'manual' && \(await store\.get\(\{ autoSubmit: false \}\)\)\.autoSubmit", code)
           and "if (ok === true && (await store.get({ flowOn: false })).flowOn) handToVendor();" in code
           and "input[type=radio]" in code and "inert(addSerial(t))" in code
-          and pick is not None and set(clicks) <= {"box", "hit[0]"} and not re.search(r"(?i)button|checkbox|submit|input", sels),
+          and pick is not None and set(clicks) <= {"box", "hit[0]", "opener"} and not re.search(r"(?i)button|checkbox|submit|input", sels),
           f"clicks in pickCustom on: {sorted(set(clicks))}; elsewhere on: {sorted(others)}; real clicks on: {sorted(real)}")
     check("Select Vendor (a 45-day lock), the forward button and the certification tick each wait for the owner's switch or own press",
           vsel is not None and "autoSubmit: false" in vsel.group(0) and "byOwner" in vsel.group(0)
