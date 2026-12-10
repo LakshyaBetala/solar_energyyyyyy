@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Solara co-pilot",
-  "version": "1.5.0",
+  "version": "1.6.1",
   "description": "Fills portal forms from Solara and reads their status lists, inside your own browser. Click the Solara button to use it on any other site. You type every OTP and CAPTCHA.",
   "permissions": [
     "storage",

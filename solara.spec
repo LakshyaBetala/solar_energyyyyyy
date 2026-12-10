@@ -7,6 +7,9 @@ import os
 datas = [("web", "web"), ("extension", "extension"), ("docs/RUNNING.md", "docs")]
 # the installer's own templates, when they are beside the code at build time: the quotations (one Word file per
 # price) and the agreement draft. They travel inside the program; the owner adds further prices in Reports.
+for f in ("company_stamp.jpeg", "company_stamp.jpg", "company_stamp.png"):   # the company's stamp and signature: the default company signature
+    if os.path.isfile(f):
+        datas.append((f, "."))
 for folder in ("Quoatation (all range)", "agreement draft"):
     if os.path.isdir(folder):
         datas.append((folder, folder))

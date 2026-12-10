@@ -1707,6 +1707,10 @@ def filing_list(user=Depends(current)):
 @app.get("/api/filing/{cid}")
 def filing_get(cid: str, user=Depends(current)):
     c, d = closeout.data(_cid(cid))
+    _v = registration.values(_cid(cid))   # what the DCR form will get: the registration tab's data, else what is typed here
+    d = {**d, "dcr_remarks": d.get("dcr_remarks") or "b2c dcr", "dcr_app_no": d.get("dcr_app_no") or c.get("application_no") or "",
+         "dcr_email": d.get("dcr_email") or _v.get("dcr_contact_email") or "", "dcr_pin": d.get("dcr_pin") or c.get("pin") or "",
+         "invoice_no": d.get("invoice_no") or _v.get("invoice_no") or ""}
     return {"customer": c, "data": d, **filing.status(cid), "timeline": tracker.timeline(cid),
             "fields": [{"key": k, "label": lbl, "group": g} for k, lbl, g in closeout.FIELDS if g in FILING_GROUPS or k in FILING_EXTRA],
             "choices": closeout.CHOICES, "portals": portals(), "accept_text": filing.accept_text(cid),
@@ -1725,6 +1729,13 @@ def filing_put(cid: str, body: dict = Body(...), user=Depends(need("operator")))
         vals["visitor_phone"] = re.sub(r"\D", "", vals["visitor_phone"])[-10:]
         if len(vals["visitor_phone"]) != 10:
             raise HTTPException(400, "the contact number has 10 digits")
+    for k, pat, msg in (("dcr_app_no", r"NP-[A-Z0-9]+-\d{6,}", "an application number looks like NP-MHSED26-16498529"),
+                        ("dcr_pin", r"\d{6}", "a PIN code has 6 digits"), ("dcr_email", r"[^@\s]+@[^@\s]+\.[^@\s]+", "that does not look like an email")):
+        if vals.get(k):
+            import re
+            vals[k] = vals[k].strip().upper() if k == "dcr_app_no" else vals[k].strip()
+            if not re.fullmatch(pat, vals[k]):
+                raise HTTPException(400, msg)
     if vals.get("roof_area"):
         try:
             if float(vals["roof_area"]) <= 0:

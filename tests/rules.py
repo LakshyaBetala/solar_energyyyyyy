@@ -57,6 +57,8 @@ CASES = [  # label as the helper reads it, the page's text, is it the customer's
     # Solar Rooftop Details: the kW, never a module wattage
     ("capacity of solar plant if any existing installed k wp existing solar", PLAIN, False, NEVER), ("vendor contact vendor phone no", LOAN, False, "vendor_phone"),
     ("enter name name name as per electricity bill", PLAIN, False, "name"),
+    # the DCR form (B2C)
+    ("remarks enter remarks remarks", "dcr details b2c add dcr solardcrportal", False, "dcr_remarks"), ("invoice number e way bill enter invoice e way bill number", "dcr details b2c add dcr solardcrportal", False, "invoice_no"),
     ("proposed solar plant capacity kwp", "pm surya ghar national portal solar rooftop details proposed solar plant capacity latitude longitude", False, "capacity"), ("proposed solar plant capacity", "pm surya ghar national portal solar rooftop details proposed solar plant capacity latitude longitude", False, "capacity"),
     ("capacity of pv module wp", "pm surya ghar national portal solar rooftop details proposed solar plant capacity latitude longitude", False, "module_wp"), ("inverter capacity kw", "pm surya ghar national portal solar rooftop details proposed solar plant capacity latitude longitude", False, "inverter_kw"),
     # the consumer portal's My Profile, first after login

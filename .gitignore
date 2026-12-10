@@ -38,3 +38,4 @@ solara.env
 /*.png
 # The client's sample sheets and forms (they hold real customers' details). Never commit them.
 /New folder/
+release/

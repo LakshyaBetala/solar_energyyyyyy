@@ -127,9 +127,35 @@ def split_source(bill, aadhaar):
     return bill or aadhaar
 
 
+def next_invoice(cid):
+    """The customer's invoice / e-way bill number: the one on file, else the next in the owner's series, kept for good.
+    The series starts at SOLARA_INVOICE_START (e.g. INV/26-27/0001) and goes up by one for each customer, the last number
+    in the text counting up with its zero padding kept. Only a registered customer is given one, so a number is not
+    used up by a customer still being set up."""
+    import json
+    from .config import DATA
+    c, d = closeout.data(cid)
+    if d.get("invoice_no") or not c["application_no"]:
+        return d.get("invoice_no")
+    f = DATA / "invoice_counter.json"
+    last = json.loads(f.read_text(encoding="utf-8")).get("last") if f.is_file() else None
+    start = os.environ.get("SOLARA_INVOICE_START") or ""
+    if not last and not start:
+        return None
+    if last:
+        m = list(re.finditer(r"\d+", last))
+        nxt = last[:m[-1].start()] + str(int(m[-1].group()) + 1).zfill(len(m[-1].group())) + last[m[-1].end():] if m else last + "1"
+    else:
+        nxt = start
+    f.write_text(json.dumps({"last": nxt}), encoding="utf-8")
+    closeout.save(cid, {"invoice_no": nxt}, "invoice series")
+    return nxt
+
+
 def values(cid):
     """Everything the portal forms ask for, in one place. The name filed is the bill's spelling,
     because the portal checks it against the distribution company's register."""
+    next_invoice(cid)
     c, d = closeout.data(cid)
     rows = {r["field"]: r for r in extract.saved(cid)}
     bill = rows.get(extract.PRETTY["bill_name"])
@@ -163,14 +189,15 @@ def values(cid):
             "portal_phone": os.environ.get("SOLARA_PORTAL_PHONE") or None,   # the vendor's phone the loan sites and the site report give (not on login pages)
             "ifsc": ifsc or None, "bank_name": BANKS.get(ifsc[:4]), "account_holder": read(extract.PRETTY["account_holder"]),
             "account_type": d.get("account_type") or ("Savings" if ifsc else None),
-            "email": d.get("email") or os.environ.get("SOLARA_DEFAULT_EMAIL") or None, "name": name, "address": c["address"], "pin": c["pin"],   # email: the company inbox unless the customer gave their own
+            "email": d.get("email") or os.environ.get("SOLARA_DEFAULT_EMAIL") or None, "name": name, "address": c["address"], "pin": c["pin"] or d.get("dcr_pin") or None,   # email: the company inbox unless the customer gave their own
             "district": d.get("district") or ("Pune" if re.match(r"^(411|412[0-4])\d", str(c["pin"] or "")) else None),   # ponytail: Pune PINs only; add a PIN table if other districts come
+            "dcr_remarks": d.get("dcr_remarks") or "b2c dcr",   # the DCR form's Remarks box
             "sanctioned_load": d.get("sanctioned_load"),
             "capacity": f"{c['kw']:g}" if c["kw"] else None,
             "category": d.get("residence_category") or valid.RESIDENCE_CATEGORIES[0],   # the portal's Category box; changeable in Solara
             "module_type": d.get("module_type") or os.environ.get("SOLARA_MODULE_TYPE", "Mono PERC (DCR)"),
             "rts_cost": d.get("rts_cost"), "vendor": vendor()["name"], "vendor_phone": (re.sub(r"\D", "", vendor()["phone"] or "")[-10:] or os.environ.get("SOLARA_SITE_VISITOR_PHONE") or None),
-            "application_no": c["application_no"], "lat": d.get("lat"), "lng": d.get("lng"),
+            "application_no": c["application_no"] or d.get("dcr_app_no") or None, "lat": d.get("lat"), "lng": d.get("lng"),
             "aadhaar_name": c["aadhaar_name"], "pan": d.get("pan") or None,
             **name_parts(split_source(name, c["aadhaar_name"])),   # a loan form's First / Middle / Last name boxes: the bill's name first
             **{k: d[k] for k in NAME_PARTS if d.get(k)},   # unless typed in Details
@@ -181,7 +208,7 @@ def values(cid):
             "inverter_qty": d.get("inverter_qty") or ("1" if d.get("inverter_make") else None),
             "module_serials": "\n".join(closeout.serials(d)) or None,
             "item_type": "Solar Panels", "scheme": "PM Surya Ghar: Muft Bijli Yojana",
-            "dcr_contact_email": os.environ.get("SOLARA_DCR_CONTACT_EMAIL") or None,   # the company's own, from settings (.env)
+            "dcr_contact_email": d.get("dcr_email") or d.get("email") or os.environ.get("SOLARA_DCR_CONTACT_EMAIL") or os.environ.get("SOLARA_DEFAULT_EMAIL") or None,   # the company's own, from settings (.env)
             "dcr_qty": str(len(closeout.serials(d))) if closeout.serials(d) else None}   # the DCR Quantity: one per panel number
 
 

@@ -1505,7 +1505,7 @@ VIEWS.inst = () => {
           : '<div class="hint">Serial numbers appear here as the field team photographs each panel label. Every one is confirmed against its photo before it reaches a document.</div>'}</div>
       </div></div>
 
-    ${group('Installation details', ['dcr_cert_no', 'invoice_no', 'invoice_date', 'module_make', 'almm_model', 'module_wp', 'module_count', 'phase', 'inverter_make', 'inverter_kw', 'inverter_qty', 'protection_checks', 'lightning_arrester', 'earth_ohm', 'earthing_count'])}
+    ${group('Installation details', ['dcr_cert_no', 'dcr_app_no', 'dcr_email', 'dcr_pin', 'invoice_no', 'invoice_date', 'dcr_remarks', 'module_make', 'almm_model', 'module_wp', 'module_count', 'phase', 'inverter_make', 'inverter_kw', 'inverter_qty', 'protection_checks', 'lightning_arrester', 'earth_ohm', 'earthing_count'])}
 
     <div class="card" id="instPanels" data-cid="${esc(c.id)}"><div class="ch"><h3>Panel QR codes</h3><span class="spacer"></span>
       <span class="pill info">${esc(c.name)} · ${esc(c.id)}</span></div>

@@ -27,6 +27,10 @@ FIELDS = [  # key, label, group
     ("msedcl_app_id", "MSEDCL application ID", "References"),
     ("dcr_cert_no", "DCR certificate no.", "References"),
     ("invoice_no", "Invoice / e-way bill no.", "References"),
+    ("dcr_app_no", "Consumer application number (DCR form)", "References"),
+    ("dcr_email", "Customer contact email (DCR form)", "References"),
+    ("dcr_pin", "Customer PIN code (DCR form)", "References"),
+    ("dcr_remarks", "Remarks on the DCR form", "References"),
     ("invoice_date", "Invoice date", "References"),   # the DCR form's "Date"; also the installation date on the WCR and QC forms
     ("agreement_date", "Agreement date", "References"),
     ("rts_cost", "Total cost of installation, incl. taxes (Rs)", "References"),
@@ -537,8 +541,9 @@ def company_stamp():
     from pathlib import Path
     from .config import ROOT
     here = Path(sys.executable).parent if getattr(sys, "frozen", False) else ROOT
+    bundled = Path(getattr(sys, "_MEIPASS", here))   # inside the installed program (PyInstaller)
     env = os.environ.get("SOLARA_COMPANY_STAMP")
-    f = next((p for p in ([Path(env)] if env else []) + [here / n for n in ("company_stamp.jpeg", "company_stamp.jpg", "company_stamp.png")] if p.is_file()), None)
+    f = next((p for p in ([Path(env)] if env else []) + [d / n for d in (here, bundled) for n in ("company_stamp.jpeg", "company_stamp.jpg", "company_stamp.png")] if p.is_file()), None)
     if not f:
         return
     raw = f.read_bytes()

@@ -542,3 +542,17 @@ Run live in the built-in browser on the signed-in consumer login, "Start a new A
 - The profile box is now found by its fields (Communication Address + Pin Code), not its title, and it is the one the helper works in whenever it is open (`scope()` prefers it). The Apply steps work only inside their own "Start a new Application" box, stand still while the profile is open, and go on by themselves when it closes. Apply is not pressed in the first seconds after the login, in case the profile is about to appear.
 - The profile is filled from Solara (name, e-mail, address, state, district, PIN; the mobile is the portal's own) and Save is pressed once everything is in. If Save is not available (the portal wants the e-mail verified with an OTP), the helper says so, waits, and continues the moment it is saved.
 - Tested on a copy with both popups open and the profile arriving late: the profile got its own State and District, Save was pressed, and the Apply box carried on to the consumer number and Fetch Details.
+
+## Clean start; Installation lists everyone
+- Every customer and their files were deleted from this computer's data (a full copy was taken first, outside the project, in `D:\Codes\backups`). The company signature and settings stay.
+- The Installation page lists every customer, whatever step they are at (before: only those with an application number and an uploaded agreement). Steps a customer has not reached wait.
+
+## DCR form: remarks, invoice series
+- Remarks on the DCR form (B2C) is filled with "b2c dcr" (a field "Remarks on the DCR form" under Installation details, changeable per customer).
+- Invoice / e-way bill number: issued once per registered customer from a series, `SOLARA_INVOICE_START` (e.g. INV/26-27/001) for the first and +1 for each next (the last number in the text counts up, zero padding kept); kept in the record, shown and editable under Installation details, and filled on the DCR form. Customers not yet registered get none; a number the owner types is never replaced.
+- An e-mail address that the browser's autofill put in an address or invoice box (seen on the real DCR form) is replaced by the right value.
+- Extension 1.6.1.
+- The DCR remark "b2c dcr" is the preset shown in the Installation details box (it was only used on the portal before).
+- Installation details has the DCR form's own boxes: Consumer application number, Customer contact email, Customer PIN code, Invoice number / e-way bill and Remarks. Each shows what the registration tab has (application number, PIN, e-mail) or the series/preset; typing in a box is for when the registration tab has nothing, and the extension fills the DCR form from them (the registration tab's data wins when it has any).
+- Pending boxes are retried: after the first pass, any box the page refused or a list that had not loaded is tried again twice, with a longer wait each time, and the panel says "n box(es) are still pending: trying again (round 1 of 2)". Only what is still empty after that is left for the person.
+- The extension no longer shows "this customer is not in Solara" with Choose the customer / Try again when a page shows a number Solara does not have (a DCR list page, for one): it stays quiet.

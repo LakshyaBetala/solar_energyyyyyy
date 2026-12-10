@@ -85,6 +85,7 @@
     [/customer contact person/, 'name'],
     [/\bquantity\b|\bqty\b/, 'dcr_qty', /dcr details/],               // DCR: as many as the panel numbers given (the Excel's rows)
     [/employee|contact person|contact number/, null],                  // the vendor's site staff, not the customer
+    [/\bremarks?\b/, 'dcr_remarks', /add dcr|dcr details/],   // the DCR form's Remarks box: "b2c dcr"
     [/purchase order|project name|remarks/, null],                     // the vendor's own optional references
     [/application (no|number)|roof ?top application id|\bapplication id\b/, 'application_no'],   // Jan Samarth: "Solar Roof Top Application Id"
     [/certificate (no|number)|dcr cert/, 'dcr_cert_no'],
@@ -350,7 +351,8 @@
   // 14-03-1981 from the Aadhaar: a date box takes 1981-03-14, a typed box 14/03/1981
   const asDate = (v, el) => { const s = String(v).trim(), y = s.match(/^(\d{4})[-\/.](\d{1,2})[-\/.](\d{1,2})$/);
     const m = y ? [s, y[3], y[2], y[1]] : s.match(/^(\d{1,2})[-\/.](\d{1,2})[-\/.](\d{4})$/); if (!m) return '';   // only the year, or free text: the person types it
-    const d = m[1].padStart(2, '0'), mo = m[2].padStart(2, '0'); return el.type === 'date' ? `${m[3]}-${mo}-${d}` : `${d}/${mo}/${m[3]}`; };
+    const d = m[1].padStart(2, '0'), mo = m[2].padStart(2, '0');
+    return el.type === 'date' ? `${m[3]}-${mo}-${d}` : `${d}/${mo}/${m[3]}`; };
   // a rule may be tied to the page it is on (its third part): "Contact Number" means the visiting employee only
   // inside the site feasibility form. The page's words are read once per half second, not once per field.
   let pageMemo = { at: 0, t: '' };
@@ -710,7 +712,7 @@
     for (const portal of ['pmsg', 'msedcl']) {
       if (!lists[portal].length) continue;
       const r = await ask({ type: 'status', body: { portal, rows: lists[portal] } });
-      if (!r || !r.ok) { say(`<span style="color:#F2A6A0">${esc((r && r.error) || 'No answer from Solara.')}</span>`); return; }
+    if (!r || !r.ok) { say(`<span style="color:#F2A6A0">${esc((r && r.error) || 'No answer from Solara.')}</span>`); return; }
       parts.push(`Read ${lists[portal].length} status${lists[portal].length > 1 ? 'es' : ''}: <b>${r.data.matched.length}</b> updated in Solara` +
         (r.data.unknown.length ? `, <span style="color:#F2C879">${r.data.unknown.length} not in Solara</span>` : ''));
       if (r.data.steps) steps = r.data.steps;
@@ -1463,6 +1465,7 @@
     const r = cached ? { ok: true, data: cached } : await ask({ type: 'lookup', consumer_no: consumer, app_no: app, cid });
     if (r.ok && cid && !cached) keep(cid, r.data);
     if (my !== scanId) return; // a newer scan took over
+    if (r && !r.ok && /not in solara/i.test(r.error || '')) { say('<span style="color:#8FA3B2">Nothing to do on this page.</span>'); return; }   // a number Solara does not have is no error: nothing to show, nothing to press
     if (!r || !r.ok) { say(`<span style="color:#F2A6A0">${esc((r && r.error) || 'No answer from Solara.')}</span>` + (fields.length ? btn('solaraPick', 'Choose the customer') : '') + btn('solaraRetry', 'Try again'));
       const p = panel.querySelector('#solaraPick'); if (p) p.onclick = () => pick(step);
       panel.querySelector('#solaraRetry').onclick = safeScan; return; }
@@ -1923,7 +1926,8 @@
           const chosen = !ours && (el.tagName === 'SELECT' ? el.value !== '' && !/^\s*(select|--|choose)/i.test(el.selectedOptions[0]?.text || '')
             : el.value && !zeroish(el.value));
           // the portal's own guess at a name part (Jan Samarth puts the whole Aadhaar name, "Shankar Shingade", in First Name) is replaced
-          const prefill = chosen && /^(first|middle|last)_name$/.test(key) && !el.dataset.solaraHuman && norm(el.value) !== norm(v);
+          const prefill = chosen && !el.dataset.solaraHuman && ((/^(first|middle|last)_name$/.test(key) && norm(el.value) !== norm(v)) ||
+            (/@/.test(el.value) && !/e-?mail|contact_email/.test(key || '') && !/@/.test(String(v))));   // an e-mail the browser put in an address or invoice box
           if (ours || prefill) setVal(el, '');
           if ((chosen && !prefill) || el.dataset.solaraHuman) { if (!p.kept) { p.kept = true; kept += 1; } continue; }
           if (key === 'consumer_no' && !el.value) { tip('The portal needs a moment. The consumer number is next…', 'busy', 0, stepNo / total); await sleep(PACE.settle); }   // let the portal settle after the dropdowns
@@ -1974,6 +1978,21 @@
       await suggestLists();
       await retryPending(c, customs);
       await fillTexts();   // the portal clears the CA number when a dropdown above it changes: fill it last
+      // pending boxes (the page refused a value, or a list had not loaded): tried again, twice, after a longer wait each time
+      for (let round = 1; round <= 2; round++) {
+        const bad = plan.filter(q => q.failed && q.el && q.key);
+        const pend = customs.filter(x => x.key && has(c.values[x.key]) && isEmpty(x.el));
+        if (!bad.length && !pend.length) break;
+        tip(`${bad.length + pend.length} box(es) are still pending: trying again (round ${round} of 2)…`, 'busy', 0, 0.95);
+        await sleep(PACE.settle * round + 600);
+        bad.forEach(q => {
+          const label = tileName({ key: q.key, el: q.el });
+          for (const arr of [left, failed]) for (let i = arr.length - 1; i >= 0; i--) if (arr[i] === label) arr.splice(i, 1);
+          q.failed = false; q.filled = false;
+        });
+        await retryPending(c, customs);
+        await fillTexts();
+      }
       // DCR Quantity, then its own Add: only after the portal has read the Excel into Panel Numbers (reading it resets
       // the quantity). Add puts the panels in the item table: a row, not the form's submission; pressed once, and only
       // when it cannot submit.
