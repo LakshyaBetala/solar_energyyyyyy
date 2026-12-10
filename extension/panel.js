@@ -216,7 +216,12 @@
     }
     const h = helpForm(); return !(h && h.contains(el));
   };
-  const scope = () => [...document.querySelectorAll('[role=dialog],[aria-modal=true],.modal.show,.mat-dialog-container,.cdk-overlay-pane')]
+  const DIALOGS = '[role=dialog],[aria-modal=true],.modal.show,.mat-dialog-container,.cdk-overlay-pane,.p-dialog';
+  // the consumer portal's profile box (after the first login): found by its fields, whatever its title says
+  const profileDialog = () => /(^|\.)consumer\./.test(location.host) ? [...document.querySelectorAll(DIALOGS)].find(d => visible(d) && !panel.contains(d) &&
+    /communication address/i.test(d.innerText || '') && /pin ?code/i.test(d.innerText || '') && !/start a new application/i.test((d.innerText || '').slice(0, 120))) : null;
+  // when two boxes are open, the profile is the one being worked on: it comes first, the Apply box waits behind it
+  const scope = () => profileDialog() || [...document.querySelectorAll('[role=dialog],[aria-modal=true],.modal.show,.mat-dialog-container,.cdk-overlay-pane')]
     .filter(visible).pop() || document.body;
   // the portal's own examples ("e.g. NP-RJJOV25-5119272", "format: NP-...") are not this customer's number
   const noExamples = t => String(t || '').replace(/(e\.?\s?g\.?|example|format)[:\s]*\(?NP-[A-Z0-9-]+/gi, ' ');
@@ -1219,9 +1224,12 @@
     fetch: { find: 'button,[role=button]', text: /^\s*fetch\s+details\s*$/i },
     forward: { find: 'button,[role=button],input[type=submit]', text: /^\s*(save\s*(&|and)\s*continue|upload\s*(&|and)?\s*(continue)?|next|submit(\s+application)?)\s*$/i },
   };
-  const profileOpen = () => [...document.querySelectorAll('.p-dialog,[role=dialog],.modal,mat-dialog-container')].some(d => visible(d) && !panel.contains(d) && /my profile|complete your profile/i.test((d.innerText || '').slice(0, 200)));
+  const PAGE_T0 = Date.now();
+  const profileOpen = () => !!profileDialog();
+  // right after the login the portal needs a few seconds to show its profile box: Apply is not pressed before that has been seen or has not come
+  const profileMayAppear = () => /(^|\.)consumer\./.test(location.host) && !sessionStorage.getItem('solaraProfileSeen') && Date.now() - PAGE_T0 < 7000;
   function openApplyCard(kind) {
-    if (profileOpen()) return false;   // the profile first; Apply only after the person has saved it
+    if (profileOpen() || profileMayAppear()) return false;   // the profile first; Apply only after it is saved
     const spec = PRESS[kind], seenKey = 'solaraPress:' + kind + (kind === 'fetch' ? '' : ':' + location.href);
     if (!spec || Date.now() - (+sessionStorage.getItem(seenKey) || 0) < (kind === 'fetch' ? 600000 : 1e12)) return false;   // Fetch is rate-limited by the portal: once, never because the URL changed
     if (spec.needs && !spec.needs.test(scope().innerText)) return false;
@@ -1261,8 +1269,8 @@
   // the Start a new Application box always asks State, District, Company, in that order: a dropdown whose label cannot be
   // read is taken by its place, but only when the box shows exactly those three
   const startBox = (idx, key) => {
-    const named = customsIn(scope()).find(z => z.key === key); if (named) return named;
     const m = startModal(); if (!m) return null;
+    const named = customsIn(m).find(z => z.key === key); if (named) return named;
     const raw = [...m.querySelectorAll(CUSTOM)].filter(el => visible(el) && !el.closest('select') && !el.querySelector('input:not([type=hidden]),select'));
     return raw.length === 3 ? { el: raw[idx], key, label: shown(raw[idx]) || key } : null;
   };
@@ -1280,7 +1288,9 @@
     ISL.actions = { retry: () => { if (!pbActive) { pbDone = false; sessionStorage.removeItem('solaraRun:' + c.customer_id); sessionStorage.removeItem('solaraPress:fetch'); startAppPlaybook(c); } }, fetch: pressFetchNow, change: () => pick() };
     try {
       tip(`Start a new Application: filling for ${esc((c.name || '').split(' ')[0])}`, 'busy', 0, 0.02); await sleep(PACE.step);
+      const untilProfileClear = async () => { if (profileDialog()) tip('My Profile is open. I finish it first, then go on with Apply.', 'busy', 0, 0.3); while (profileDialog()) await sleep(500); };
       const dd = async (idx, key, label, want) => {
+        await untilProfileClear();
         stepSet(idx, 'doing'); tileSet(key, 'doing'); tip(`Filling ${esc(label)}…`, 'busy', 0, idx / 6);
         for (let a = 1; a <= 3; a++) {
           const x = startBox(idx, key); if (!x) { await sleep(PACE.step * 2); continue; }
@@ -1302,6 +1312,7 @@
         stepSet(idx, 'fail'); return false;
       };
       const caStep = async () => {
+        await untilProfileClear();
         stepSet(3, 'doing'); tileSet('consumer_no', 'doing'); tip('The portal needs a moment. The consumer number is next…', 'busy', 0, 0.5); await sleep(PACE.settle);
         for (let a = 1; a <= 3; a++) {
           tip(`Typing the consumer number${a > 1 ? ` (try ${a} of 3)` : ''}…`, 'busy', 0, 0.6);
@@ -1312,6 +1323,7 @@
         stepSet(3, 'fail'); tileSet('consumer_no', 'warn', 'could not type it'); return false;
       };
       const fetchStep = async () => {
+        await untilProfileClear();
         stepSet(4, 'doing'); let last = 'none';
         for (let a = 1; a <= 3; a++) {
           const b = [...scope().querySelectorAll('button,[role=button]')].find(z => visible(z) && PRESS.fetch.text.test((z.innerText || '').trim()));
@@ -1351,7 +1363,7 @@
   const handled = new WeakSet();   // dialog nodes already run: a node is never run twice, however often the page re-renders around it
   async function startModalFlow(force) {
     if (!isOwner()) return;
-    const d = startModal(); if (!d || pbActive || profileOpen()) return;   // the profile first
+    const d = startModal(); if (!d || pbActive || profileOpen() || profileMayAppear()) return;   // the profile first; the box waits a few seconds in case the profile is about to appear
     if (handled.has(d) && !force) return;
     if (pbDone && !force) return;
     if (!force && Date.now() - pbLastRun < 20000) return;   // never in a loop
@@ -2308,7 +2320,7 @@
   // with the status live on the island. One fill per screen and address; the island's Fill button can repeat it.
   let watchBusy = false;
   setInterval(async () => {
-    if (watchBusy || fillBusy || pbActive || !isOwner() || startModal()) return;
+    if (watchBusy || fillBusy || pbActive || !isOwner() || (startModal() && !profileDialog())) return;
     const sc = screenOf(document.body); if (!sc) return;
     // the vendor's View Application shows the same words with nothing to type in (seen on the 6 Dec 2026 call)
     if (![...scope().querySelectorAll('input,select,textarea')].some(el => visible(el) && !el.readOnly && !el.disabled && !panel.contains(el) &&
@@ -2334,6 +2346,53 @@
       afterNextGo = true; await scan();
       setTimeout(() => { afterNextGo = false; }, 6000);
     } catch (err) { /* a newer copy took over */ } finally { watchBusy = false; }
+  }, 1200);
+  // ---------- the profile box: wait for it, fill it, press Save, then Apply ----------
+  const profSaved = new WeakSet(), profFilled = new WeakSet();
+  let profBusy = false, profNoted = 0;
+  // Name, e-mail, address, state, district and PIN from Solara, typed slowly into the profile box. The mobile number is the portal's own.
+  async function fillProfile(d, rec) {
+    const r = fresh(rec.cid) ? { ok: true, data: fresh(rec.cid) } : await ask({ type: 'lookup', cid: rec.cid });
+    if (!r || !r.ok) { tip('My Profile: could not reach Solara.', 'warn'); profFilled.delete(d); return; }
+    keep(rec.cid, r.data);
+    const v = r.data.values || {};
+    ISL.cust = { name: r.data.name, id: r.data.customer_id };
+    tip(`My Profile: filling for ${esc((r.data.name || '').split(' ')[0])}…`, 'busy', 0, 0.2);
+    const keyOf = el => { const l = labelOf(el); return /e-?mail/.test(l) ? 'email' : /communication|address/.test(l) ? 'address' : /pin ?code|pincode/.test(l) ? 'pin' : /mobile|phone/.test(l) ? null : /\bname\b/.test(l) ? 'name' : undefined; };
+    for (const el of [...d.querySelectorAll('input')].filter(i => visible(i) && !i.readOnly && !i.disabled && !['hidden', 'checkbox', 'radio'].includes(i.type) && !i.closest('.p-dropdown,.p-select'))) {
+      const k = keyOf(el); if (!k || !has(v[k]) || String(el.value || '').trim()) continue;
+      await typeInto(el, String(v[k])); await sleep(PACE.step);
+    }
+    for (const el of [...d.querySelectorAll(CUSTOM)].filter(visible)) {
+      if (!isEmpty(el)) continue;
+      const l = labelOf(el), k = /district/.test(l) ? 'district' : /state/.test(l) ? 'state' : null;
+      if (k && has(v[k])) { await pickCustom(el, v[k]); await sleep(PACE.step); }
+    }
+  }
+  setInterval(async () => {
+    if (profBusy || !isOwner()) return;
+    const d = profileDialog(); if (!d) return;
+    sessionStorage.setItem('solaraProfileSeen', '1');
+    if (profSaved.has(d) || MODE === 'manual') return;
+    const rec = await recalled(); if (!rec) { if (!profNoted) { profNoted = Date.now(); await pick(); } return; }
+    profBusy = true;
+    try {
+      const inputs = [...d.querySelectorAll('input')].filter(i => visible(i) && !i.readOnly && !i.disabled && !['hidden', 'checkbox', 'radio'].includes(i.type) && !i.closest('.p-dropdown,.p-select'));
+      const drops = [...d.querySelectorAll(CUSTOM)].filter(visible);
+      const need = inputs.filter(i => /name|address|pin|e-?mail/i.test(labelOf(i)) && !/mobile/i.test(labelOf(i)));
+      if (!profFilled.has(d)) { profFilled.add(d); await fillProfile(d, rec); return; }
+      const done = need.length && need.every(i => String(i.value || '').trim()) && drops.every(x => !isEmpty(x));
+      if (!done) { if (Date.now() - profNoted > 6000) { profNoted = Date.now(); tip('My Profile: waiting for it to be filled…', 'busy', 0, 0.5); } return; }
+      const save = [...d.querySelectorAll('button')].find(b => visible(b) && /^\s*save\s*$/i.test(b.innerText || ''));
+      if (!save) return;
+      if (save.disabled) { if (Date.now() - profNoted > 15000) { profNoted = Date.now(); ISL.open = true; ISL.fresh = true; tip('My Profile is filled. Save is not available yet: if the portal asks you to verify the e-mail with an OTP, do it. I press Save and go on with Apply after.', 'warn'); } return; }
+      if (portalErrors().length) return;
+      profSaved.add(d); tip('My Profile is filled. Saving…', 'busy', 0, 0.9); await sleep(PACE.step * 2);
+      save.click();
+      const gone = await waitFor(() => !profileDialog(), 12000);
+      tip(gone ? 'Profile saved. Next: Apply for Solar Rooftop.' : 'Save was pressed; the profile box is still open. Check it for a message.', gone ? 'ok' : 'warn');
+      if (gone) { fillBusy = false; pbDone = false; pbAsked = false; pbLastRun = 0; setTimeout(() => { if (startModal()) startModalFlow(true); else rescanSoon(100); }, 800); }   // the Apply box, if it is open, goes on now
+    } catch (err) { /* a newer copy took over */ } finally { profBusy = false; }
   }, 1200);
   // single-page portals change screens without reloading; read the page again when they do
   let last = location.href;
