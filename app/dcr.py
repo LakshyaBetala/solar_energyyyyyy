@@ -37,7 +37,7 @@ def shell(body):
     return HTMLResponse(f"""<!doctype html><html><head><meta charset="utf-8"><title>DCR Verification Portal</title>
 <style>{CSS}</style></head><body><div class="sandbox">Demo sandbox &mdash; not the NISE portal</div>
 <div class="top"><b>NISE</b> DCR Verification Portal <span style="margin-left:auto">{e(vendor()['name'])}</span>
-<span id="timer">Session: 45:00</span></div><div class="side"><a href="/dcr/b2c">DCR &rsaquo; Sell (B2C - Consumer)</a>
+<span id="timer" style="color:#C0392B">Session Timeout in 44 m 52 s</span></div><div class="side"><a href="/dcr/b2c">DCR &rsaquo; Sell (B2C - Consumer)</a>
 <a href="/dcr/">Logout</a></div><div class="main">{body}</div>
 <div style="margin-left:210px;padding:10px;color:#888">2024 - 2026 &copy; DCR Verification Portal &middot; Version : 6.2</div></body></html>""")
 
@@ -92,7 +92,7 @@ def b2c(request: Request, error: str = "", cert: str = ""):
 <p><a href="/dcr/cert/{e(c['cert_no'])}.pdf" class="btn">Download Certificate</a></p>""")
     opt = lambda opts: '<option value="">Select an option</option>' + "".join(f"<option>{e(o)}</option>" for o in opts)
     return shell(f"""<h2>DCR DETAILS (B2C)</h2>{f'<div class="err" id="dcrError">{e(error)}</div>' if error else ''}
-<form method="post" action="/dcr/b2c" enctype="multipart/form-data"><div class="grid">
+<form method="post" action="/dcr/b2c" enctype="multipart/form-data"><input type="hidden" id="DCRId" name="DCRId" value="00000000-0000-0000-0000-000000000000"><div class="grid">
 {field('br', 'Branch', f'<select id="br" name="branch">{opt(["Maharashtra - Flat No. 203, Sai Plaza"])}</select>')}
 {field('it', 'Item Type', f'<select id="it" name="item">{opt(["Solar Panels"])}</select>')}
 {field('po', 'Purchase Order Ref', '<input id="po" name="po" placeholder="Enter Customer PO Ref">')}
@@ -111,9 +111,38 @@ def b2c(request: Request, error: str = "", cert: str = ""):
 {field('dt', 'Date', '<input id="dt" type="date" name="date">')}
 {field('pan', 'Panel Numbers (Enter Or Upload Via Excel)', '<textarea id="pan" name="panels" rows="4"></textarea>')}
 {field('xl', 'Upload Excel (Column A Row 2 Onwards Data Will Read)', '<input id="xl" type="file" name="excel" accept=".xlsx">')}
-{field('qty', 'Quantity', '<input id="qty" name="qty"> Nos')}
+{field('qty', 'Quantity', '<input id="qty" name="qty" type="number" value="0" placeholder="Enter Quantity"> Nos <button type="button" id="qtyAdd">Add</button>')}
 {field('rm', 'Remarks', '<input id="rm" name="remarks">')}</div>
-<p><button class="btn" id="btnDcr">Submit</button></p></form>""")
+<table id="items"><tr><th>Item</th><th>Quantity</th></tr></table>
+<p><button class="btn" id="btnDcr">Submit</button></p></form>
+<script>
+// the live portal reads the Excel into Panel Numbers at once (seen 10 Dec 2026); that it clears the box, resets the
+// quantity to 0 and that Add makes an item row are assumed here, not yet confirmed on the live portal
+document.getElementById('xl').addEventListener('change', async ev => {{
+  const f = ev.target.files[0]; if (!f) return;
+  const fd = new FormData(); fd.append('excel', f);
+  const r = await fetch('/dcr/b2c/excel', {{ method: 'POST', body: fd }});
+  if (r.ok) {{ document.getElementById('pan').value = (await r.json()).join(String.fromCharCode(10)); }}
+  ev.target.value = ''; document.getElementById('qty').value = '0';
+}});
+document.getElementById('qtyAdd').addEventListener('click', () => {{
+  const q = document.getElementById('qty').value, t = document.getElementById('items');
+  if (+q > 0) t.insertAdjacentHTML('beforeend', '<tr class="itemRow"><td>Solar Panels</td><td>' + (+q) + '</td></tr>');
+}});
+</script>""")
+
+
+@router.post("/b2c/excel")
+async def b2c_excel(request: Request, excel: UploadFile = File(...)):
+    """The page reads an uploaded Excel into Panel Numbers (column A from row 2), as the live portal was seen to."""
+    if not authed(request):
+        return Response(status_code=401)
+    from openpyxl import load_workbook
+    try:
+        ws = load_workbook(io.BytesIO(await excel.read()), read_only=True).active
+        return [str(r[0]).strip().upper() for r in ws.iter_rows(min_row=2, values_only=True) if r and r[0]]
+    except Exception:
+        return Response(status_code=400)
 
 
 @router.post("/b2c")

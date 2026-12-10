@@ -83,6 +83,7 @@
     // DCR B2C form: the contact person is the customer; the contact email is the company's own (from settings)
     [/customer contact email|contact person email/, 'dcr_contact_email'],
     [/customer contact person/, 'name'],
+    [/\bquantity\b|\bqty\b/, 'dcr_qty', /dcr details/],               // DCR: as many as the panel numbers given (the Excel's rows)
     [/employee|contact person|contact number/, null],                  // the vendor's site staff, not the customer
     [/purchase order|project name|remarks/, null],                     // the vendor's own optional references
     [/application (no|number)|roof ?top application id|\bapplication id\b/, 'application_no'],   // Jan Samarth: "Solar Roof Top Application Id"
@@ -1642,7 +1643,7 @@
   }
   function formMode(c, root, head, saved, step, opened) {
     const page = norm(root.innerText);
-    const mapBox = el => /^(lat|lng|invoice_date)$/.test(ruleFor(labelOf(el), page) || '');   // filled by the page's map or date picker: read-only to typing
+    const mapBox = el => /^(lat|lng|invoice_date|dcr_qty)$/.test(ruleFor(labelOf(el), page) || '');   // filled by the page's map or date picker: read-only to typing
     const els = [...root.querySelectorAll('input,select,textarea')].filter(el => visible(el) && (mapBox(el) || (!el.readOnly && !el.disabled)) &&
       !['hidden', 'checkbox', 'radio', 'submit', 'button', 'file'].includes(el.type) && !humanOnly(el) && !isSearch(el) &&
       !el.classList.contains('select2-hidden-accessible'));   // a Select2's own <select> is chosen through its Select2 box
@@ -1686,6 +1687,10 @@
     const loginish = /captcha|log ?in|sign ?in/i.test(pageText()) || /\broof ?top application id\b/.test(norm(pageText()));
     const vendorPhone = c.values.portal_phone && !loginish && (LOAN_SITE || step === 'sfr');
     const valueOf = key => key === 'only_option' ? '__only__' : key === 'mobile' && vendorPhone ? c.values.portal_phone : c.values[key];
+    // the DCR form takes the panel numbers typed or as Excel: Solara's saved Excel goes in (the owner's choice, 10 Dec
+    // 2026) and the box is left for the portal to fill from it. Its one file box is that Excel.
+    let dcrSerialBox = null;
+    if (step === 'dcr' && root.querySelector('input[type=file]')) plan.forEach(p => { if (p.key === 'module_serials') { dcrSerialBox = p.el; p.key = null; } });
     const fillable = plan.filter(p => !p.extra && p.key && has(valueOf(p.key)));
     const hasSerialBox = plan.some(p => p.key === 'module_serials' && !p.extra);
     // fields the page asks for that Solara knows by name but has no data for: the owner types them here
@@ -1733,7 +1738,7 @@
       return hit && !(hit[2] === 'xlsx' && hasSerialBox) && { el, kind: hit[1], from: hit[2] };
     }).filter(Boolean);
     // "+ Add Serial Number" opens a row's serial box: tables whose first row's box is still closed
-    const inert = b => b.tagName === 'BUTTON' ? b.type === 'button' : /^(#|javascript:)?$/.test(b.getAttribute('href') || '');
+    const inert = b => b.tagName === 'BUTTON' ? b.type === 'button' : b.tagName === 'INPUT' ? b.type === 'button' : /^(#|javascript:(void\(0\);?|;)?)?$/i.test(b.getAttribute('href') || '');
     const addSerial = t => [...t.querySelectorAll('button,a')].find(b => visible(b) && /add serial/i.test(b.innerText));
     const shut = [...root.querySelectorAll('table')].filter(t => addSerial(t) &&
       ![...t.querySelectorAll('textarea,input')].some(x => visible(x) && /serial/.test(labelOf(x))));
@@ -1906,6 +1911,7 @@
         for (const p of plan) {
           let { el } = p; const { key } = p;
           if (p.extra || key === null) continue; // a table's further rows; OTP, CAPTCHA: the person types these
+          if (key === 'dcr_qty') continue;   // DCR Quantity: last, once the Excel's numbers are in (below)
           if (!el.isConnected) el = (key && freshInput(key)) || el;   // the portal re-drew it: use the one on the page now
           const label = tileName({ key, el });
           const v0 = key === 'module_serials' && serialEls.length > 1 ? serialList[serialEls.findIndex(q => q === p)] : key && valueOf(key);
@@ -1968,6 +1974,32 @@
       await suggestLists();
       await retryPending(c, customs);
       await fillTexts();   // the portal clears the CA number when a dropdown above it changes: fill it last
+      // DCR Quantity, then its own Add: only after the portal has read the Excel into Panel Numbers (reading it resets
+      // the quantity). Add puts the panels in the item table: a row, not the form's submission; pressed once, and only
+      // when it cannot submit.
+      const qtyP = step === 'dcr' && (plan.find(q => q.key === 'dcr_qty') ||
+        [...root.querySelectorAll('input')].filter(visible).map(el => ({ el })).find(({ el }) => ruleFor(labelOf(el), page) === 'dcr_qty'));
+      const lines = () => (dcrSerialBox ? dcrSerialBox.value : '').split(/\n/).filter(x => x.trim()).length;
+      if (step === 'dcr' && !qtyP) left.push('Quantity: box not found');
+      else if (qtyP && !has(c.values.dcr_qty) && !dcrSerialBox) left.push('Quantity: no panel count in Solara');
+      if (qtyP && (has(c.values.dcr_qty) || dcrSerialBox)) {
+        let want = +c.values.dcr_qty || 0;
+        for (let i = 0; i < 60 && dcrSerialBox && lines() < (want || 1); i++) await sleep(250);
+        want = want || lines();
+        await sleep(PACE.step);
+        const q = qtyP.el.isConnected ? qtyP.el : (freshInput('dcr_qty') || qtyP.el);
+        if (!want) left.push('Quantity: Panel Numbers stayed empty');
+        else if (setVal(q, String(want)) && q.value === String(want)) {
+          filled += 1; done.push(tileName({ key: 'dcr_qty', el: q }));
+          // Add: in the Quantity box's own group, or the row it sits in (an <input type=button>, a link or a button)
+          const near = [q.closest('.input-group'), q.parentElement, q.parentElement && q.parentElement.parentElement, q.closest('.row,.form-group,tr')].filter(Boolean);
+          const addBtn = near.map(n => [...n.querySelectorAll('button, a, input[type=button], [role=button]')]
+            .find(x => /^\s*\+?\s*add\s*$/i.test(x.innerText || x.value || x.getAttribute('title') || '') && inert(x))).find(Boolean);
+          if (addBtn && !addBtn.dataset.solaraAdded) { addBtn.dataset.solaraAdded = '1'; await sleep(PACE.step); realClick(addBtn); done.push('Add (quantity)'); }
+          else if (!addBtn) left.push('Add beside Quantity (press it yourself)');
+        } else left.push('Quantity');
+        if (dcrSerialBox && lines() !== want) left.push(`Panel Numbers show ${lines()} of ${want}: check the Excel loaded`);
+      }
       // a box can appear after an earlier choice (Urban: Urban Local Body Name; Rural: Block and Panchayat): look again, a few times
       const tried = new WeakSet(customs.map(x => x.el));
       for (let pass = 0; pass < 4; pass++) {

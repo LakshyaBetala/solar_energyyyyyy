@@ -148,7 +148,7 @@ function counters() {
   $('#tagDocs').className = 'tag' + (flagged ? ' hot' : '');
   $('#tagAudit').textContent = S.audit.length;
   $('#tagCo').textContent = S.co.filter(x => !x.uploaded).length;
-  $('#tagReg').textContent = S.reg.filter(x => x.done < x.total).length;
+  $('#tagReg').textContent = S.reg.filter(x => !x.past && x.done < x.total).length;
   $('#tagInst').textContent = (S.inst || []).filter(x => x.done < x.total).length;
   if (S.today && $('#tagToday')) $('#tagToday').textContent = S.today.calls.length + S.today.todo.length + S.today.portal.length;
   const live = ['running', 'held', 'paused', 'starting'].includes(S.runStatus);
@@ -972,14 +972,14 @@ const regWhy = (g, act) => {
 
 VIEWS.reg = () => {
   const list = S.reg || [], g = S.regData;
-  const n = k => list.filter(k).length, inProg = n(x => x.done < x.total), waiting = n(x => x.next.act === 'wait'), done = n(x => x.done === x.total);
+  const n = k => list.filter(k).length, inProg = n(x => !x.past && x.done < x.total), waiting = n(x => !x.past && x.next.act === 'wait'), done = n(x => x.past || x.done === x.total);
   const left = `<aside class="card rglist"><div class="ch"><h3>Customers</h3><span class="spacer"></span>
     <button class="btn sm" id="regNew"${can('operator') ? '' : ' disabled'}>+ New customer</button></div>
     ${list.length > 1 ? LSEARCH() : ''}
     ${list.length ? `<p class="rgcount">${inProg} in progress${waiting ? ` · ${waiting} waiting for e-sign` : ''}${done ? ` · ${done} done` : ''}</p>` : ''}
     <div class="colist">${list.length ? list.map(x => `<button data-reg="${x.id}" aria-current="${x.id === S.regCid}">
       <span class="row" style="justify-content:space-between;gap:8px"><b>${esc(x.name)}</b><span class="sub mono">${x.id}</span></span>
-      <span class="row" style="justify-content:space-between;gap:8px"><span class="rgstate ${x.done === x.total ? 'ok' : x.next.act === 'wait' ? 'info' : x.next.act === 'register' ? 'live' : 'warn'}">${x.done === x.total ? 'Done' : esc(x.next.label)}</span>
+      <span class="row" style="justify-content:space-between;gap:8px"><span class="rgstate ${x.past || x.done === x.total ? 'ok' : x.next.act === 'wait' ? 'info' : x.next.act === 'register' ? 'live' : 'warn'}">${x.past ? 'Past registration' : x.done === x.total ? 'Done' : esc(x.next.label)}</span>
       <span class="sub">${x.done} of ${x.total}</span></span></button>`).join('') : EMPTY('No customers yet', 'Press New customer and type their name. The documents fill in the rest.')}</div></aside>`;
   if (!g) return `<div class="rgv"><div class="cowrap">${left}${list.length ? SKEL() : '<div></div>'}</div></div>`;
 
@@ -1499,7 +1499,7 @@ VIEWS.inst = () => {
           <img src="/api/field/${c.id}/photo/${r.id}.jpg" alt="" loading="lazy" onerror="this.style.visibility='hidden'">
           <div style="min-width:0"><div class="mono">${esc(r.serial || '—')} <span class="sub">${esc(r.kind)}</span></div>
             <div class="sub"><span class="pill ${(SR_STATE[r.status] || SR_STATE.read)[0]}">${(SR_STATE[r.status] || SR_STATE.read)[1]}</span> ${esc(r.source || '')}${r.note ? ' · ' + esc(r.note) : ''}</div></div>
-          <div class="row" style="gap:5px">${r.status !== 'confirmed' ? `<input type="text" data-srfix="${r.id}" value="${esc(r.serial || '')}" placeholder="type as on the label" style="width:150px"${op}>
+          <div class="row" style="gap:5px">${r.status !== 'confirmed' ? `<input type="text" data-srfix="${r.id}" value="${esc(r.serial || '')}" placeholder="type as on the label" class="mono" style="width:calc(24ch + 28px);max-width:100%"${op}>
             <button class="btn sm go" data-srdo="confirm" data-srid="${r.id}"${op}>Confirm</button>` : ''}
             <button class="btn sm" data-srdo="reject" data-srid="${r.id}"${op}>Remove</button></div></div>`).join('')
           : '<div class="hint">Serial numbers appear here as the field team photographs each panel label. Every one is confirmed against its photo before it reaches a document.</div>'}</div>
@@ -1512,7 +1512,7 @@ VIEWS.inst = () => {
       <div class="cb" style="display:grid;gap:10px">
         <div class="field"><label for="instPanelFiles">Photos of ${esc((c.name || '').split(' ')[0] || 'this customer')}’s panels with their QR codes (any number; each photo may show many panels)</label>
           <input type="file" id="instPanelFiles" accept="image/*" multiple${op}>
-          <div class="hint" id="instPanelMsg" role="status">${S.panelBusy ? esc(S.panelBusy) : 'Every QR code is read and added to this customer’s panel serial numbers. Where a QR cannot be read, the AI reads the printed 16-digit number as a backup and you check it. The Excel for the portal is saved with them.'}</div></div>
+          <div class="hint" id="instPanelMsg" role="status">${S.panelBusy ? esc(S.panelBusy) : 'Every QR code is read and added to this customer’s panel serial numbers. Where a QR cannot be read, the AI reads the printed panel number as a backup and you check it. The Excel for the portal is saved with them.'}</div></div>
         <div class="row" style="gap:10px;align-items:center"><span class="sub">${fs.modules_confirmed || 0}${fs.module_count ? ' of ' + fs.module_count : ''} panel number(s) confirmed for ${esc(c.name)}${fs.to_confirm ? ` · <b>${fs.to_confirm} to check</b> (under From the site)` : ''}</span>
           ${(fs.modules_confirmed || d.module_serials) ? `<a class="btn sm go" href="/api/filing/${c.id}/dcr.xlsx">Excel of panel numbers (saved)</a>` : ''}</div>
         ${fs.reads.filter(r => r.kind === 'module' && r.status === 'confirmed').length ? `<details><summary class="sub" style="cursor:pointer">Show the panel numbers</summary>

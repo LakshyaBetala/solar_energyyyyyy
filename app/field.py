@@ -176,8 +176,8 @@ async def add_panel_photos(cid, raws, who):
             decide(cid, r["id"], "confirm", {"username": who, "role": "operator"})
     c, d = closeout.data(cid)
     n = len([r for r in reads(cid) if r["kind"] == "module" and r["status"] == "confirmed"])
-    if n and not d.get("module_count"):   # the photos are the count when none was entered
-        closeout.save(cid, {"module_count": str(n)}, who)
+    if n and not d.get("module_count"):   # the photos are the count when none was entered; it follows them from then on
+        closeout.mark(cid, who, module_count_src="photos")
         sync(cid, who)
     return report
 
@@ -285,6 +285,10 @@ def sync(cid, who):
     c, d = closeout.data(cid)
     vals = {}
     mods = [r["serial"] for r in s["reads"] if r["kind"] == "module" and r["status"] == "confirmed"]
+    if d.get("module_count_src") == "photos" and mods and d.get("module_count") != str(len(mods)):
+        closeout.save(cid, {"module_count": str(len(mods))}, who)   # a count taken from the photos: no one typed it
+        s = summary(cid)
+        c, d = closeout.data(cid)
     pending = s["to_confirm"] + s["clash"] + s["unread"]
     # only with the panel count known can "all in" be told from "the first few in"
     if mods and not pending and len(mods) == s["module_count"] and mods != closeout.serials(d):

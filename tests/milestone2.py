@@ -158,6 +158,10 @@ async def main():
 
     # ---------------- guard rails ----------------
     print("\n  -- guard rails")
+    from app import panels   # the AI backup for panel numbers: real serials have letters (seen 10 Dec 2026)
+    check("a printed panel serial with letters is kept from the model.s answer",
+          panels._serial("WS11269080841599") == "WS11269080841599"
+          and panels._serial("1234 5678 9012 3456") == "1234567890123456" and panels._serial("600W") is None)
     op, viewer = client("s.kale"), client("a.more")
     check("a viewer cannot change filing details", viewer.put(f"/api/filing/{cid}", json={"roof_area": "40"}).status_code == 403)
     check("Yes/No questions take only Yes or No", sup.put(f"/api/filing/{cid}", json={"roof_load_ok": "maybe"}).status_code == 400)
@@ -457,9 +461,14 @@ async def main():
               got["app"] == APP_NO and got["name"] == fx.NEW["billed_name"] and got["mob"] == fx.NEW["msisdn"] and
               "Maharashtra" in got["st"] and got["pin"] == fx.NEW["pin"] and got["inv"] == "INV/26-27/0518" and got["qty"] == "6"
               and got["br"] and got["it"] == "Solar Panels" and got["ss"].startswith("PM Surya Ghar"), str(got))
-        check("the six panel numbers are filled one per line", (await dcr.input_value("#pan")).split("\n") == SERIALS)
-        check("the vendor's own contact person and PO reference are left alone",
-              await dcr.input_value("#ccp") == "" and await dcr.input_value("#po") == "")
+        check("the six panel numbers come in through Solara's Excel, read by the page into Panel Numbers",
+              (await dcr.input_value("#pan")).split("\n") == SERIALS, await dcr.input_value("#pan"))
+        check("Quantity set after the Excel (assumed to reset it) and its own Add pressed once: one item row of 6",
+              await dcr.locator("#items .itemRow").count() == 1 and "6" in await dcr.inner_text("#items .itemRow"))
+        check("the contact person is the customer; the PO reference is left alone",
+              await dcr.input_value("#ccp") == fx.NEW["billed_name"] and await dcr.input_value("#po") == "")
+        check("the session countdown is not read as a logout, nor the hidden DCRId as a consumer number",
+              "logged you out" not in (await dcr.inner_text("#solaraPanel")) and "not in Solara" not in (await dcr.inner_text("#solaraPanel")))
         await dcr.fill("#dt", "2026-11-03")
         await dcr.click("#btnDcr")
         await dcr.wait_for_selector("#dcrError")

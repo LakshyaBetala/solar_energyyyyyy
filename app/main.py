@@ -683,8 +683,10 @@ def _cid(cid):
 
 @app.get("/api/closeout")
 def closeout_list(user=Depends(current)):
-    rows = db.q(f"""SELECT id FROM customers WHERE stage IN ({",".join("?" * len(CLOSE_STAGES))})
-                    ORDER BY id""", CLOSE_STAGES)
+    # installed customers stay listed after the subsidy is paid, to be seen and corrected
+    stages = CLOSE_STAGES + ("disbursed",)
+    rows = db.q(f"""SELECT id FROM customers WHERE stage IN ({",".join("?" * len(stages))})
+                    ORDER BY id""", stages)
     return [closeout_summary(r["id"]) for r in rows]
 
 
@@ -724,14 +726,22 @@ def closeout_checked(body):
     return out
 
 
+def _count_typed(cid, before, vals, who):
+    """A panel count changed by a person: the panel photos no longer set it."""
+    if str(vals.get("module_count") or "") != str(before or ""):
+        closeout.mark(cid, who, module_count_src=None)
+
+
 @app.put("/api/closeout/{cid}")
 def closeout_put(cid: str, body: dict = Body(...), user=Depends(need("operator"))):
     body = closeout_checked(body)
+    before = closeout.data(_cid(cid))[1].get("module_count")
     try:
-        closeout.save(_cid(cid), body, user["username"])
+        closeout.save(cid, body, user["username"])
     except ValueError as ex:
         raise HTTPException(400, str(ex))
     if "module_count" in body:
+        _count_typed(cid, before, body, user["username"])
         field.sync(cid, user["username"])
     db.audit(user["username"], user["role"], "Updated close-out details", cid,
              ", ".join(sorted(k for k in body if k in closeout.LABEL))[:200])
@@ -911,7 +921,9 @@ def today_list(user=Depends(current)):
 
 @app.get("/api/registration")
 def registration_list(user=Depends(current)):
-    return [registration.summary(r["id"]) for r in _pre_install()]
+    # every rooftop customer at any stage: one who has moved on stays here to be seen and corrected
+    return [registration.summary(r["id"]) for r in
+            db.q("SELECT id FROM customers WHERE workflow='rooftop_registration' ORDER BY id DESC")]
 
 
 @app.post("/api/customers")
@@ -1719,12 +1731,14 @@ def filing_put(cid: str, body: dict = Body(...), user=Depends(need("operator")))
                 raise ValueError
         except ValueError:
             raise HTTPException(400, "roof area is a number of square metres, e.g. 42")
+    before = closeout.data(_cid(cid))[1].get("module_count")
     try:
-        closeout.save(_cid(cid), vals, user["username"])
+        closeout.save(cid, vals, user["username"])
     except ValueError as ex:
         raise HTTPException(400, str(ex))
-    if "module_count" in vals:  # serials already confirmed may now be all of them
-        field.sync(cid, user["username"])
+    if "module_count" in vals:
+        _count_typed(cid, before, vals, user["username"])
+        field.sync(cid, user["username"])   # serials already confirmed may now be all of them
     db.audit(user["username"], user["role"], "Updated filing details", cid, ", ".join(sorted(vals))[:200])
     return filing_get(cid, user)
 

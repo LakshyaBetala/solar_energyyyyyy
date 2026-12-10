@@ -192,6 +192,14 @@ def main_http():
     check("for a half-entered file, only the document that is complete goes out",
           s4["docs"] == ["agreement"], str(s4["docs"]))
 
+    print("\n  -- panel count from the photos")
+    cnt = closeout.data(CID)[1].get("module_count")
+    closeout.mark(CID, "test", module_count_src="photos")
+    sup.put(f"/api/closeout/{CID}", json={"module_count": "7"})
+    check("a panel count typed on the Close-out page stops the photos from setting it",
+          closeout.data(CID)[1].get("module_count_src") is None and closeout.data(CID)[1].get("module_count") == "7")
+    sup.put(f"/api/closeout/{CID}", json={"module_count": cnt or ""})
+
     print("\n  -- lockout")
     sup.put(f"/api/closeout/{CID}", json={"rts_cost": "250000"})
     s5 = op.post(f"/api/closeout/{CID}/sign", json={}).json()

@@ -121,7 +121,7 @@ SYSTEM = ("lat", "lng", "photo_taken", "msedcl_uploaded", "msedcl_uploaded_at",
           "sfr_at", "loan_at", "field_at", "serials_at", "dcr_at", "dcr_dealer_wait",
           "installation_at", "install_accepted_at", "paused_at", "paused_by", "paused_reason",
           "approved_sfr", "approved_loan", "approved_dcr", "approved_installation",
-          "approved_registration", "approved_msedcl", "photo_source", "agreement_approved_at",
+          "approved_registration", "approved_msedcl", "photo_source", "agreement_approved_at", "module_count_src",
           "aadhaar_enc", "bank_account_enc", "bank_account_last4")   # the full Aadhaar and bank account numbers, encrypted (vault.seal); never shown as is
 
 PLANT = ("module_make", "almm_model", "module_wp", "module_count", "inverter_make", "inverter_kw")
@@ -467,7 +467,8 @@ def t_quotation(c, d, sig, V):
             ("Site address", f"{c['address']}, {c['pin']}"),
             ("Proposed rooftop solar capacity", f"{cap} kW"),
             ("PV modules", f"{d.get('module_make') or 'DCR, ALMM-listed modules'}"
-                           + (f", {d['module_count']} x {d['module_wp']} Wp" if d.get("module_count") else "")),
+                           + (f", {d['module_count']} x {d['module_wp']} Wp" if d.get("module_count") and d.get("module_wp")
+                              else f", {d['module_count']} panels" if d.get("module_count") else "")),
             ("Inverter", d.get("inverter_make") or "Grid-tied inverter, MNRE-compliant"),
             ("Scheme", "PM Surya Ghar: Muft Bijli Yojana"),
             ("Total cost of RTS installation, inclusive of taxes and all other charges", f"Rs {d.get('rts_cost')}")]

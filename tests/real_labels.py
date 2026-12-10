@@ -134,7 +134,7 @@ PAGES = {
         field("inv", "Invoice Number / E-Way Bill"), field("pan", "Panel Numbers (Enter Or Upload Via Excel)", "textarea"),
         field("po", "Purchase Order Ref"), field("qty", "Quantity")],
         {"can": "application_no", "cname": "name", "cmob": "mobile", "caddr": "address", "cst": "state",
-         "cpin": "pin", "ccp": "name", "cce": "dcr_contact_email", "inv": "invoice_no", "pan": "module_serials", "qty": "module_count",
+         "cpin": "pin", "ccp": "name", "cce": "dcr_contact_email", "inv": "invoice_no", "pan": "module_serials", "qty": "dcr_qty",
          "po": None, "br": "only", "it": "item_type", "ss": "scheme"}),
     "msedcl-login": ("MSEDCL vendor login, live page", [
         '<input type="radio" name="userType" value="vendor" checked> Vendor',

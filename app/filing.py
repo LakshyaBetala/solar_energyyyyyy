@@ -52,10 +52,11 @@ STEP_LABEL = {"sfr": "Site feasibility report", "loan": "Loan application", "fie
 
 
 def _cust_filing():
-    """Customers past milestone 1 (agreement uploaded, or already further on) whose subsidy is not paid."""
+    """Customers past milestone 1 (agreement uploaded, or already further on), the paid ones too: a customer
+    who has moved on stays listed, to be seen and corrected."""
     out = []
     for r in db.q("""SELECT id, stage FROM customers WHERE workflow='rooftop_registration' AND application_no IS NOT NULL
-                     AND stage<>'disbursed' ORDER BY id DESC"""):
+                     ORDER BY id DESC"""):
         c, d = closeout.data(r["id"])
         if d.get("agreement_uploaded_at") or r["stage"] not in registration.PRE_STAGES or backlog(c, d):
             out.append(r)
