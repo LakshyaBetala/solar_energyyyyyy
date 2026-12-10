@@ -182,6 +182,78 @@ async def add_panel_photos(cid, raws, who):
     return report
 
 
+async def add_inverter_photos(cid, raws, who):
+    """Photos of the inverter's label (any number; one inverter each): the QR text is the serial number, the model reads
+    the company, the rating in kVA and the phase, and these fill the record where nobody has typed them. Returns a
+    per-photo report. The count of inverters is the number of different serials read."""
+    stamp_field(cid, who)
+    report, found = [], {}
+    for name, raw in raws:
+        try:
+            img = ImageOps.exif_transpose(Image.open(io.BytesIO(raw))).convert("RGB")
+        except Exception:
+            report.append({"file": name, "serial": None, "note": "not a photo"})
+            continue
+        from . import panels
+        codes = await asyncio.get_running_loop().run_in_executor(None, panels._codes, img)
+        # the serial's QR: not the app's web address, not a plain bar of digits; a long mixed letters-and-digits text
+        cands = [re.sub(r"\s+", "", t).upper() for t in codes if not re.match(r"(?i)\s*(https?:|www\.)", t)]
+        cands = [t for t in cands if 8 <= len(t) <= 40 and re.search(r"[A-Z]", t) and re.search(r"\d", t)]
+        st = extract.llm_status()
+        got = {}
+        if st["enabled"]:
+            try:
+                got = await extract.llm_read("inverter", st, images=[img]) or {}
+            except Exception:
+                got = {}
+        val = lambda k: (got.get(k).get("value") if isinstance(got.get(k), dict) else got.get(k)) or None
+        printed = re.sub(r"[^A-Z0-9-]", "", str(val("serial") or "").upper())
+        qr = next((t for t in cands if printed and (t in printed or printed in t)), None) or (max(cands, key=len) if cands else None)
+        serial = (qr or pick_serial(printed) or "").upper() or None
+        report.append({"file": name, "serial": serial, "source": "QR" if qr else "AI read the printed number" if serial else None,
+                       "make": val("inverter_make"), "kva": val("inverter_kva"), "phase": val("inverter_phase"),
+                       "note": "" if serial else "no QR code or serial found; retake closer or sharper"})
+        if serial and serial not in found:
+            found[serial] = (raw, img, "barcode" if qr else "AI read the printed number")
+        for k, v in (("make", val("inverter_make")), ("kva", val("inverter_kva")), ("phase", val("inverter_phase"))):
+            if v:
+                found.setdefault("_" + k, v)
+    for s, item in list(found.items()):
+        if s.startswith("_"):
+            continue
+        raw, img, source = item
+        if db.one("SELECT 1 FROM serial_reads WHERE customer_id=? AND serial=? AND status<>'rejected'", (cid, s)):
+            continue
+        other = _owner(s, cid)
+        status = "clash" if other else "read"
+        rid = db.ex("""INSERT INTO serial_reads(customer_id,kind,serial,source,photo,status,note,ts)
+                       VALUES(?,?,?,?,?,?,?,?)""", (cid, "inverter", s, source, "", status,
+                                                    f"already on {other}; the portal refuses a repeated serial" if other else
+                                                    ("" if source == "barcode" else "read by the model from the printed number: check it"), db.now()))
+        _save_thumb(cid, rid, closeout.jpeg_under(img, 160))
+        if source == "barcode" and not other:
+            decide(cid, rid, "confirm", {"username": who, "role": "operator"})
+    c, d = closeout.data(cid)
+    vals = {}
+    if found.get("_make") and not d.get("inverter_make"):
+        vals["inverter_make"] = str(found["_make"]).strip()
+    try:
+        kva = float(re.sub(r"[^\d.]", "", str(found.get("_kva") or "")) or 0)
+    except ValueError:
+        kva = 0
+    if kva and not d.get("inverter_kw"):
+        vals["inverter_kw"] = f"{kva:g}"
+    ph = str(found.get("_phase") or "").lower()
+    if ph and not d.get("phase"):
+        vals["phase"] = "Three phase" if "three" in ph or "3" in ph else "Single phase"
+    n = len([r for r in reads(cid) if r["kind"] == "inverter" and r["status"] in ("confirmed", "read")])
+    if n and not d.get("inverter_qty"):
+        vals["inverter_qty"] = str(n)
+    if vals:
+        closeout.save(cid, vals, who)
+    return report
+
+
 def confirmed_modules(cid):
     return [r["serial"] for r in reads(cid) if r["kind"] == "module" and r["status"] == "confirmed" and r["serial"]]
 

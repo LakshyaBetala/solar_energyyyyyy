@@ -1519,6 +1519,15 @@ VIEWS.inst = () => {
           <div class="mono" style="max-height:240px;overflow:auto;margin-top:6px;columns:2">${fs.reads.filter(r => r.kind === 'module' && r.status === 'confirmed').map(r => esc(r.serial)).join('<br>')}</div></details>` : ''}
       </div></div>
 
+    <div class="card" id="instInverter" data-cid="${esc(c.id)}"><div class="ch"><h3>Inverter photo</h3><span class="spacer"></span>
+      <span class="pill info">${esc(c.name)} · ${esc(c.id)}</span></div>
+      <div class="cb" style="display:grid;gap:10px">
+        <div class="field"><label for="instInvFiles">Photos of the inverter's label (one per inverter; the QR code is its serial number)</label>
+          <input type="file" id="instInvFiles" accept="image/*" multiple${op}>
+          <div class="hint" role="status">${S.invBusy ? esc(S.invBusy) : 'The AI reads the company, the rating in kVA and the phase; the QR text is the serial number. They fill the boxes under Installation details (what you typed there is kept).'}</div></div>
+        <div class="sub">${esc(d.inverter_make || '—')} · ${esc(d.inverter_kw || '—')} kVA · ${esc(d.phase || 'phase not set')} · ${esc(d.inverter_qty || '0')} inverter(s)${d.inverter_serial ? ' · serial ' + esc(d.inverter_serial) : ''}</div>
+      </div></div>
+
     <div class="card"><div class="ch"><h3>Receipts</h3><span class="spacer"></span><span class="hint">the portal page, saved when each filing is marked done</span></div>
       <div class="cb" style="display:grid;gap:6px">${['sfr', 'loan', 'dcr', 'installation', 'agreement_uploaded'].filter(s => s !== 'loan' || g.loan).map(s => {
         const r = receipt(s);
@@ -1550,6 +1559,20 @@ async function instPanels(files) {
   toast(`${list.length} photo(s): ${found} panel number(s) read, ${added} new${ai ? `, ${ai} read by the model from the printed number (check them under From the site)` : ''}${none.length ? `; no code found in ${none.slice(0, 3).join(', ')}${none.length > 3 ? '…' : ''}` : ''}`, !!none.length && !added);
 }
 document.addEventListener('change', e => { if (e.target.id === 'instPanelFiles' && e.target.files.length) instPanels(e.target.files); });
+async function instInverter(files) {
+  const list = [...files], cid = S.instCid, fd = new FormData(); list.forEach(f => fd.append('files', f, f.name));
+  S.invBusy = `Reading ${list.length} photo(s)…`; render();
+  try {
+    const r = await fetch(`/api/filing/${cid}/inverter`, { method: 'POST', body: fd });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(d.detail || r.statusText);
+    S.instData = d; S.inst = await api('/filing');
+    const bad = (d.inverter_report || []).filter(x => !x.serial);
+    toast(`${list.length} photo(s) read: ${(d.inverter_report || []).filter(x => x.serial).length} serial(s)${bad.length ? `; no serial in ${bad.map(x => x.file).slice(0, 3).join(', ')}` : ''}`, bad.length === list.length);
+  } catch (err) { toast(`Could not read the inverter photo: ${err.message}`, true); }
+  S.invBusy = ''; render();
+}
+document.addEventListener('change', e => { if (e.target.id === 'instInvFiles' && e.target.files.length) instInverter(e.target.files); });
 async function instPost(path, body) {
   try { S.instData = await api(`/filing/${S.instCid}${path}`, { method: 'POST', body: body || {} }); S.inst = await api('/filing'); render(); return true; }
   catch (err) { toast(err.message, true); return false; }

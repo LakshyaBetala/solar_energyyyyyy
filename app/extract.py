@@ -515,6 +515,11 @@ PROMPTS = {
                  "account_holder, account_no, ifsc"),
     "serial": ("a photo of the label on a solar PV module or inverter", "serial (the serial number, "
                "often after S/N or Serial No.)"),
+    "inverter": ("a photo of the rating label on a grid-tied solar inverter",
+                 "inverter_make (the company name printed on it, e.g. POLYCAB, in capitals as printed), "
+                 "inverter_kva (the rated output power as a number in kVA: 3300 VA is 3.3; if only watts are given use that, 3000 W is 3), "
+                 "inverter_phase (exactly \"Single phase\" for a 220/230/240 V AC output, \"Three phase\" for a 380/400/415 V AC output), "
+                 "serial (the long serial number printed under the model name)"),
     "panels": ("one photo (the first picture) of solar panels, each with a QR code and a printed panel number; the next pictures, if any, are its four quarters enlarged",
                "panel_numbers (a JSON array with the serial number printed on or beside every panel's QR code, usually 16 characters, digits and sometimes leading letters such as WS11269080841599, each distinct number once, exactly as printed, no spaces; leave out a number you cannot read clearly)"),
 }

@@ -1362,8 +1362,9 @@ async def copilot_lookup(consumer_no: str = "", app_no: str = "", cid: str = "",
     if not c and app_no:
         c = db.one("SELECT id FROM customers WHERE application_no=?", (app_no.strip(),))
         if not c:
+            # the number the registration tab never got: the one typed under Installation details (DCR form) or kept from the portal
             c = next(({"id": r["customer_id"]} for r in db.q("SELECT customer_id, data FROM closeout")
-                      if json.loads(r["data"]).get("pmsg_app_no") == app_no.strip()), None)
+                      if app_no.strip() in (json.loads(r["data"]).get("pmsg_app_no"), json.loads(r["data"]).get("dcr_app_no"))), None)
     if not c:
         raise HTTPException(404, "this customer is not in Solara")
     cid = c["id"]
@@ -1390,7 +1391,7 @@ async def copilot_lookup(consumer_no: str = "", app_no: str = "", cid: str = "",
     # A value Solara itself knows is wrong (a mobile of which the bill shows only part, a PIN that is not six digits) is
     # not handed to the helper: it would be typed into the portal. The helper asks the owner for the right one instead.
     wrong = {{"mobile": "mobile", "PIN code": "pin"}.get(i["field"]) for i in issues if i["kind"] == "invalid"}
-    return {"customer_id": cid, "name": cust["name"], "application_no": cust["application_no"],
+    return {"customer_id": cid, "name": cust["name"], "application_no": cust["application_no"] or d.get("dcr_app_no") or d.get("pmsg_app_no") or None,
             "files": [{"key": s["key"], "slot": s["slot"], "title": s["title"], "bytes": made[s["key"]]}
                       for s in st if s["key"] in made],
             "not_ready": [{"title": s["title"], "note": s["note"]} for s in st
@@ -1822,6 +1823,21 @@ async def filing_panels(cid: str, request: Request, user=Depends(need("operator"
     db.audit(user["username"], user["role"], "Scanned panel photos", cid, f"{len(raws)} photo(s)")
     out = filing_get(cid, user)
     out["panel_report"] = report
+    return out
+
+
+@app.post("/api/filing/{cid}/inverter")
+async def filing_inverter(cid: str, request: Request, user=Depends(need("operator"))):
+    """Photos of the inverter's label (any number): the QR text is the serial, the model reads company, kVA and phase."""
+    form = await request.form(max_files=1000, max_fields=1000, max_part_size=100 * 1024 * 1024)
+    files = [f for f in form.getlist("files") if hasattr(f, "read")]
+    if not files:
+        raise HTTPException(400, "choose one or more photos")
+    raws = [(f.filename, await f.read()) for f in files]
+    report = await field.add_inverter_photos(_cid(cid), raws, user["username"])
+    db.audit(user["username"], user["role"], "Read inverter photos", cid, f"{len(raws)} photo(s)")
+    out = filing_get(cid, user)
+    out["inverter_report"] = report
     return out
 
 

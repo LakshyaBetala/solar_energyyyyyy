@@ -10,11 +10,15 @@
   // after the extension is reloaded or updated, an already-open page keeps a dead copy of this script;
   // every chrome.* call then throws "Extension context invalidated". These never throw.
   const alive = () => { try { return !!chrome.runtime.id; } catch (e) { return false; } };
+  let TASK = null;   // the island's mode: { name: 'submit_installation', cid, stage: 'go' | 'opened' } or null (plain filling)
   const store = {
     get: async k => { try { return alive() ? await chrome.storage.local.get(k) : {}; } catch (e) { return {}; } },
     set: async o => { try { if (alive()) await chrome.storage.local.set(o); } catch (e) { /* page needs a reload */ } },
     remove: async k => { try { if (alive()) await chrome.storage.local.remove(k); } catch (e) { /* same */ } },
   };
+  // the mode is off unless it was turned on a moment ago: a leftover from an earlier day or a finished run is dropped
+  store.get({ task: null }).then(v => { const t = v.task; if (t && t.stage === 'go' && Date.now() - (t.at || 0) < 10 * 60 * 1000) TASK = t; else { TASK = null; if (t) store.remove('task'); } });
+  try { chrome.storage.onChanged.addListener((ch, area) => { if (area === 'local' && ch.task) TASK = ch.task.newValue || null; }); } catch (e) { /* dead page */ }
   // a closed or reloaded extension, or a stopped server, must show a message and never throw
   const ask = async msg => {
     try { return (await chrome.runtime.sendMessage(msg)) || { ok: false, error: 'No answer from Solara.' }; }
@@ -882,6 +886,8 @@
       toastEl.oninput = e => { if (!e.target.matches('.si-find')) return; const q = norm(e.target.value);
         toastEl.querySelectorAll('[data-pickcust]').forEach(b => { b.style.display = !q || b.dataset.find.includes(q) ? '' : 'none'; }); };
       toastEl.onclick = e => { if (!e.isTrusted) return;
+        if (e.target.closest('[data-isl="task"]')) { e.stopPropagation(); toggleTask(); return; }
+        if (e.target.closest('[data-isl="subinst"]')) { e.stopPropagation(); if (ISL.actions.subinst) ISL.actions.subinst(); return; }
         if (e.target.closest('[data-isl="vendorgo"]')) { e.stopPropagation(); runVendorNow(); return; }
         if (e.target.closest('[data-isl="vendorlogin"]')) { e.stopPropagation(); window.open('https://vendor.pmsuryaghar.gov.in/', '_blank', 'noopener'); return; }
         if (e.target.closest('[data-isl="sendfields"]')) { e.stopPropagation(); sendLayout(e.target.closest('[data-isl="sendfields"]')); return; }
@@ -926,6 +932,8 @@
         if (!ISL.cust) btns.push('<button class="si-btn pri" data-isl="choose">Choose the customer</button>');
         btns.push('<button class="si-btn" data-isl="sendfields">Send page fields</button>');
         if (/#\/signed-in\/find-vendor/i.test(location.href) || /find a vendor/i.test(document.body.innerText)) btns.push('<button class="si-btn pri" data-isl="vendorgo">Find and select vendor</button>');
+        if (/^vendor\./.test(location.host)) btns.push(`<button class="si-btn${TASK && TASK.name ? ' pri' : ''}" data-isl="task">${TASK && TASK.name ? 'Mode: Submit installation (on)' : 'Mode: Submit installation'}</button>`);
+        if (A.subinst) btns.push('<button class="si-btn pri" data-isl="subinst">Submit installation</button>');
         if (A.fill) btns.push('<button class="si-btn pri" data-isl="fill">Fill now</button>');
         if (A.retry) btns.push('<button class="si-btn" data-isl="retry">Retry</button>');
         if (A.fetch) btns.push('<button class="si-btn" data-isl="fetch">Fetch Details</button>');
@@ -1421,6 +1429,8 @@
     return hits.length === 1 ? hits[0] : '';
   };
   async function scan() {
+    if (/^vendor\./.test(location.host) && /#\/signed-in\/(submit|update)-installation/i.test(location.href)) return;   // its own flow fills it
+    { const ff = document.querySelector('form.p-vendor-filter-form'); if (ff && visible(ff)) return; }   // My Application's own search box is not a customer form
     const my = ++scanId;
     panel.dataset.scans = String(my);
     sig = signature();
@@ -2144,7 +2154,11 @@
     act.click();
     const item = await waitFor(() => [...document.querySelectorAll('.p-menuitem a,.p-menuitem-link,li[role=menuitem],li a')].find(e => visible(e) && !panel.contains(e) && re.test((e.innerText || '').trim())), 5000);
     if (!item) return false;
-    item.click(); return true;
+    const here = location.href; item.click();
+    await sleep(1500);
+    if (location.href === here && visible(item)) { realClick(item); await sleep(1500); }   // a plain click was not taken: the full pointer sequence
+    if (location.href === here && visible(item) && item.parentElement) { realClick(item.parentElement); }
+    return true;
   }
   const openFeasibility = c => openVendorAction(c, /^\s*site feasibility report\s*$/i);
   let sfrBusy = false;
@@ -2237,7 +2251,7 @@
     await sleep(PACE.step); realClick(b); tileSet('select', 'ok', 'pressed'); return true;
   }
   // Screen awareness: the island says which screen it recognises while it is idle.
-  const SCREEN_NAMES = [[/#\/signed-in\/find-vendor/i, 'Find A Vendor', 'url'], [/find a vendor/i, 'Find A Vendor'], [/consumer request list/i, 'Consumer Request List'], [/my application/i, 'My Application']];
+  const SCREEN_NAMES = [[/#\/signed-in\/(submit|update)-installation/i, 'Submit Installation', 'url'], [/#\/signed-in\/find-vendor/i, 'Find A Vendor', 'url'], [/find a vendor/i, 'Find A Vendor'], [/consumer request list/i, 'Consumer Request List'], [/my application/i, 'My Application']];
   let lastAware = '';
   // the customer chosen earlier is shown on every screen, with Change beside the name
   const showWho = async () => { if (ISL.cust) return; const rec = await recalled(); if (!rec) return;
@@ -2445,6 +2459,221 @@
       if (gone) { fillBusy = false; pbDone = false; pbAsked = false; pbLastRun = 0; setTimeout(() => { if (startModal()) startModalFlow(true); else rescanSoon(100); }, 800); }   // the Apply box, if it is open, goes on now
     } catch (err) { /* a newer copy took over */ } finally { profBusy = false; }
   }, 1200);
+  // ---------- vendor: Submit Installation (My Application > Action > Submit Installation, five steps) ----------
+  // Asked first: on My Application the island offers "Submit installation" for the chosen customer; only after the owner presses it
+  // are steps 1 and 2 filled (location, the map, the inverter row and its serial, the DCR certificate, channel partner No) and
+  // Save & Next pressed on each. Steps 3 to 5 (plant photo, protection checklist, final submission) are the owner's.
+  const INST_KEY = 'solaraInst';
+  const instGo = () => { try { const x = JSON.parse(sessionStorage.getItem(INST_KEY) || 'null'); return x && Date.now() - x.at < 15 * 60 * 1000 ? x : null; } catch (e) { return null; } };
+  const nearly = (a, b) => Math.abs(parseFloat(a) - parseFloat(b)) < 0.0002;
+  const btnByText = (root, re) => [...root.querySelectorAll('button,[role=button],a.p-button')].find(b => visible(b) && !panel.contains(b) && re.test((b.innerText || b.getAttribute('aria-label') || '').trim()));
+  let instOfferFor = '';
+  setInterval(async () => {
+    if (!isOwner() || !/^vendor\./.test(location.host) || !/#\/signed-in\/my-application/i.test(location.href) || fillBusy || pbActive || instBusy) return;
+    const rec = await recalled(); if (!rec) return;
+    const c = (fresh(rec.cid)) || ((await ask({ type: 'lookup', cid: rec.cid })).data);
+    if (!c || !c.application_no || !(document.body.innerText || '').includes(c.application_no)) return;
+    if (instOfferFor === c.application_no && ISL.actions && ISL.actions.subinst) return;
+    instOfferFor = c.application_no;
+    ISL.cust = { name: c.name, id: c.customer_id }; ISL.pend = null; ISL.steps = []; ISL.tiles = [];
+    ISL.actions = { ...(ISL.actions || {}), subinst: () => startSubmitInstallation(c), change: () => pick() };
+    ISL.open = true; ISL.fresh = true;
+    tip(`Installation pending for ${esc((c.name || '').split(' ')[0])}. Submit the installation now?`, 'idle');
+  }, 2500);
+  let instBusy = false;
+  async function startSubmitInstallation(c) {
+    sessionStorage.setItem(INST_KEY, JSON.stringify({ cid: c.customer_id, app: c.application_no, at: Date.now(), step: 1 }));
+    tip('Opening Action → Submit Installation…', 'busy', 0, 0.1);
+    if (!(await openVendorAction(c, /^\s*(submit|update) installation\s*$/i))) tip('I could not open Submit Installation. Use Action on the application.', 'warn');
+  }
+  async function pickFromMap(c) {
+    const lat = String(c.values.lat || ''), lng = String(c.values.lng || '');
+    if (!/^-?\d+(\.\d+)?$/.test(lat) || !/^-?\d+(\.\d+)?$/.test(lng)) return 'no latitude and longitude in Solara';
+    const main = () => [...document.querySelectorAll('input[placeholder*="latitude" i],input[placeholder*="longitude" i]')].filter(visible);
+    const have = () => { const [a, b] = main(); return a && b && nearly(a.value, lat) && nearly(b.value, lng); };
+    if (have()) return true;
+    const open = btnByText(document, /pick from map/i); if (!open) return 'no "Pick from map" button';
+    open.click();
+    const dlg = await waitFor(() => [...document.querySelectorAll('.p-dialog,[role=dialog]')].find(d => visible(d) && /map picker/i.test(d.innerText || '')), 8000); if (!dlg) return 'the map did not open';
+    const find = await waitFor(() => dlg.querySelector('input[placeholder*="Find address" i],.esri-search__input'), 12000); if (!find) return 'no "Find address or place" box';
+    tip('Map: searching the latitude and longitude…', 'busy', 0, 0.5); await sleep(PACE.step);
+    find.focus(); await typeInto(find, `${lat}, ${lng}`); await sleep(PACE.step);
+    (dlg.querySelector('.esri-search__submit-button,[aria-label=Search]') || { click() { /* none */ } }).click();
+    find.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', keyCode: 13, bubbles: true }));
+    await sleep(2500);
+    // the panel under the map shows what is chosen; when the search did not set it, the two boxes are typed
+    const la = dlg.querySelector('#latitude,input[id*=lat i]'), lo = dlg.querySelector('#longitude,input[id*=lon i]');
+    if (la && lo && !(nearly(la.value, lat) && nearly(lo.value, lng))) { await typeInto(la, lat); await typeInto(lo, lng); await sleep(PACE.step); }
+    const sel = btnByText(dlg, /^\s*select\s*$/i); if (!sel) return 'no Select button on the map';
+    sel.click();
+    await waitFor(() => !visible(dlg), 6000); await sleep(PACE.settle / 2);
+    return have() ? true : 'the page did not take the coordinates';
+  }
+  async function instStep1(c) {
+    const v = c.values, say1 = t => tip(`Submit Installation, step 1: ${t}`, 'busy', 0, 0.3);
+    const dd = (name) => { const h = document.querySelector(`p-dropdown[formcontrolname=${name}]`); return h && (h.querySelector('.p-dropdown') || h); };
+    for (const [name, key, label] of [['location', 'location_type', 'Type of Location'], ['localBody', 'ulb', 'Urban Local Body Name']]) {
+      const box = dd(name); if (!box || !has(v[key])) continue;
+      if (isEmpty(box) || !norm(box.innerText).includes(norm(v[key]))) { say1(label); await pickCustom(box, v[key]); await sleep(PACE.step); }
+    }
+    say1('latitude and longitude from the map');
+    const m = await pickFromMap(c);
+    if (m !== true) { tip(`Step 1: ${esc(m)}. Do the map yourself, then press Save & Next.`, 'warn'); return false; }
+    await sleep(PACE.step); const next = btnByText(document, /^\s*save\s*(&|and)\s*next\s*$/i);
+    if (!next || next.disabled) { tip('Step 1 is filled. Save & Next is not available: check the page.', 'warn'); return false; }
+    next.click(); return true;
+  }
+  // the words around a box (its label may be a heading above it): the nearest ancestor whose text is short enough to be about this box alone
+  const around = el => { for (let p = el.parentElement, i = 0; p && i < 5; p = p.parentElement, i++) { const t = (p.innerText || '').trim(); if (t.length > 8 && t.length < 260) return t; } return ''; };
+  async function instStep2(c) {
+    const v = c.values, say2 = t => tip(`Submit Installation, step 2: ${t}`, 'busy', 0, 0.3);
+    const phase = await waitFor(() => [...document.querySelectorAll('.p-dropdown')].find(x => visible(x) && /solar connection|single phase|three phase/i.test(x.innerText || '')), 15000);
+    if (phase && has(v.phase) && (isEmpty(phase) || /select/i.test(phase.innerText))) { say2('phase of the inverter'); await pickCustom(phase, v.phase); await sleep(PACE.step); }
+    // the inverter table: one row, its manufacturer (searched, the first match), capacity, quantity, then the serial in a pop-up
+    if (has(v.inverter_make)) {
+      say2('inverter row');
+      const rowsBefore = document.querySelectorAll('tbody tr').length;
+      (btnByText(document, /^\s*add row\s*$/i) || { click() { /* none */ } }).click();
+      const row = await waitFor(() => [...document.querySelectorAll('tbody tr')].find(r => visible(r) && /select manufacturer/i.test(r.innerText || '')), 6000);
+      if (!row) { tip('Step 2: the inverter row did not appear. Add it yourself.', 'warn'); return false; }
+      const man = row.querySelector('.p-dropdown') || row.querySelector('p-dropdown'); if (man) { await pickCustom(man, v.inverter_make); await sleep(PACE.step); }
+      const boxes = [...row.querySelectorAll('input.p-inputnumber-input')].filter(i => visible(i) && !i.readOnly);
+      const typeNum = async (el, t) => { el.focus(); el.select(); document.execCommand('delete'); await sleep(120); for (const ch of String(t)) { document.execCommand('insertText', false, ch); await sleep(90); } el.blur(); await sleep(350); };
+      if (boxes[0] && has(v.inverter_kw)) { await typeNum(boxes[0], v.inverter_kw); await sleep(PACE.step); }
+      if (boxes[1]) { await typeNum(boxes[1], v.inverter_qty || 1); await sleep(PACE.step); }
+      const add = btnByText(row, /add serial number/i) || [...row.querySelectorAll('a,span,div')].find(e => visible(e) && /add serial number/i.test(e.innerText || ''));
+      if (add && has(v.inverter_serial)) {
+        say2('inverter serial number'); add.click();
+        const dlg = await waitFor(() => [...document.querySelectorAll('.p-dialog,[role=dialog]')].find(d => visible(d) && /serial number for inverter/i.test(d.innerText || '')), 8000);
+        if (dlg) {
+          const want = String(v.inverter_serial).toUpperCase(), inp = dlg.querySelector('input');
+          inp.focus(); await typeInto(inp, want); await sleep(PACE.step);
+          // the box suggests the number it knows, in dark blue under the box: that line is clicked, and only then is it added
+          const SUG = '[role=option],li.p-autocomplete-item,.p-autocomplete-panel li,.p-autocomplete-items li,.ui-autocomplete li,.dropdown-item,.suggestion,.autocomplete-item,mat-option';
+          const sugg = await waitFor(() => [...document.querySelectorAll(SUG)].find(e => visible(e) && !panel.contains(e) && (e.innerText || '').toUpperCase().includes(want)), 8000);
+          if (sugg) { sugg.scrollIntoView({ block: 'nearest' }); await sleep(PACE.step); realClick(sugg); }
+          else { inp.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', keyCode: 13, bubbles: true })); }
+          const save = await waitFor(() => { const b = btnByText(dlg, /^\s*save\s*$/i); return b && !b.disabled ? b : null; }, 6000);
+          if (save) { await sleep(PACE.step); save.click(); await waitFor(() => !visible(dlg), 6000); }
+          else tip('Step 2: the serial is typed but not added. Click the blue line under the box, then Save.', 'warn');
+        }
+      } else if (!has(v.inverter_serial)) tip('Step 2: no inverter serial in Solara. Add the inverter photo under Installation details.', 'warn');
+    }
+    // the PV modules: the DCR certificate is searched; installation by an authorized channel partner is No
+    const dcr = [...document.querySelectorAll('input')].find(i => visible(i) && !i.readOnly && !['radio', 'checkbox', 'hidden'].includes(i.type) && /dcr certificate|certificate no/i.test(labelOf(i) + ' ' + around(i)));
+    if (dcr && has(v.dcr_cert_no)) {
+      say2('DCR certificate'); await typeInto(dcr, String(v.dcr_cert_no)); await sleep(PACE.step);
+      dcr.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', keyCode: 13, bubbles: true }));
+      let sb = null; for (let q = dcr.parentElement, n = 0; q && n < 5 && !sb; q = q.parentElement, n++) sb = btnByText(q, /^\s*search\s*$/i);
+      if (sb) { await sleep(PACE.step); sb.click(); await sleep(PACE.settle); } else tip('Step 2: the certificate is typed; press its Search button.', 'warn');
+      await sleep(PACE.settle);
+    } else if (dcr) tip('Step 2: no DCR certificate number in Solara. Add it under Installation details.', 'warn');
+    const ch = [...document.querySelectorAll('.p-dropdown,p-dropdown')].find(x => visible(x) && /authori[sz]ed channel partner/i.test((x.closest('div,form') || {}).innerText || '') ) ||
+      [...document.querySelectorAll('input[type=radio]')].find(r => /authori[sz]ed channel partner/i.test(labelOf(r) + ' ' + around(r)) && /^\s*no\s*$/i.test(radioText(r)));
+    if (ch) { say2('channel partner: No'); if (ch.matches && ch.matches('input[type=radio]')) pickRadio({ opts: [{ el: ch, text: 'No' }] }, 'No'); else await pickCustom(ch, 'No'); await sleep(PACE.step); }
+    // the portal can clear a list after a later action (the certificate search): each choice is looked at again, and made again, before Next
+    for (let again = 0; again < 2; again++) {
+      const ph2 = [...document.querySelectorAll('.p-dropdown')].find(x => visible(x) && /solar connection|single phase|three phase/i.test(x.innerText || ''));
+      if (ph2 && has(v.phase) && /solar connection|^\s*select/i.test(ph2.innerText || '')) { say2('phase of the inverter, again'); await pickCustom(ph2, v.phase); await sleep(PACE.step); } else break;
+    }
+    const next = btnByText(document, /^\s*save\s*(&|and)\s*next\s*$/i);
+    if (!next || next.disabled) { tip('Step 2 is filled as far as I could. Check it, then press Save & Next.', 'warn'); return false; }
+    next.click(); return true;
+  }
+  // ---------- the island's "Submit installation" mode: choose the customer, then the helper goes to My Application,
+  // searches the application number in the filter, opens the row, then Action, then Submit Installation ----------
+  const MYAPP = 'https://vendor.pmsuryaghar.gov.in/vendor/#/signed-in/my-application';
+  async function toggleTask() {
+    if (TASK && TASK.name) { TASK = null; await store.remove('task'); tip('Mode off: the helper only fills the page you open.', 'idle'); return; }
+    const rec = await recalled();
+    TASK = { name: 'submit_installation', cid: rec ? rec.cid : '', stage: 'go', at: Date.now() };
+    await store.set({ task: TASK });
+    if (!rec) { tip('Mode: Submit installation. Choose the customer.', 'busy'); await pick(); return; }
+    taskGo();
+  }
+  function taskGo() {
+    if (/#\/signed-in\/my-application/i.test(location.href)) return;   // already there: the watcher below takes over
+    tip('Mode: Submit installation. Going to My Application…', 'busy', 0, 0.1);
+    if (/^vendor\./.test(location.host)) location.hash = '#/signed-in/my-application'; else location.href = MYAPP;
+  }
+  async function searchApplication(app) {
+    const filter = await waitFor(() => btnByText(document, /^\s*filter\s*$/i), 10000);
+    if (!filter) return 'no Filter button on My Application';
+    let box = document.getElementById('applicationNumber');
+    if (!box || !visible(box)) { filter.click(); box = await waitFor(() => { const b = document.getElementById('applicationNumber'); return b && visible(b) ? b : null; }, 6000); }
+    if (!box) return 'the filter did not open';
+    box.focus(); await typeInto(box, app); await sleep(PACE.step);
+    const go = await waitFor(() => btnByText(box.closest('form') || document, /^\s*search\s*$/i), 4000);
+    if (!go) return 'no Search button in the filter';
+    go.click();
+    const row = await waitFor(() => { const rs = [...document.querySelectorAll('tbody tr')].filter(r => visible(r) && r.querySelectorAll('td').length > 3 && (r.innerText || '').replace(/\s+/g, '').includes(app)); return rs.length === 1 && document.querySelectorAll('tbody tr').length <= 2 ? rs[0] : null; }, 12000);
+    return row ? true : `${app} was not found on My Application`;
+  }
+  let taskBusy = false;
+  setInterval(async () => {
+    if (!TASK || TASK.name !== 'submit_installation' || taskBusy || !isOwner() || !/^vendor\./.test(location.host)) return;
+    if (TASK.stage !== 'go') { TASK = null; await store.remove('task'); return; }   // the run is over: the mode goes back off
+    if (!TASK.cid) { const rec = await recalled(); if (rec) { TASK = { ...TASK, cid: rec.cid }; await store.set({ task: TASK }); } return; }   // the customer was chosen after the mode was turned on
+    if (TASK.stage !== 'go') return;
+    if (!/#\/signed-in\/my-application/i.test(location.href)) { if (/#\/signed-in\/(dashboard)?$/i.test(location.href) || /#\/signed-in\//i.test(location.href)) taskGo(); return; }
+    taskBusy = true;
+    try {
+      const r = await ask({ type: 'lookup', cid: TASK.cid }), c = r && r.ok && r.data;
+      if (!c) { tip('Mode: Submit installation. Solara could not find the chosen customer.', 'warn'); TASK = { ...TASK, stage: 'stopped' }; await store.set({ task: TASK }); return; }
+      ISL.cust = { name: c.name, id: c.customer_id }; ISL.open = true; ISL.fresh = true; ISL.pend = null;
+      if (!c.application_no) { tip(`Mode: Submit installation. ${esc(c.name)} has no application number in Solara yet.`, 'warn'); TASK = { ...TASK, stage: 'stopped' }; await store.set({ task: TASK }); return; }
+      const slow = { ...PACE }; Object.assign(PACE, { char: 8, step: 160, settle: 450, poll: 50 });
+      try {
+        tip(`Mode: Submit installation. Searching ${c.application_no}…`, 'busy', 0, 0.3);
+        const found = await searchApplication(c.application_no);
+        if (found !== true) { tip(`Mode: Submit installation. ${esc(found)}.`, 'warn'); TASK = { ...TASK, stage: 'stopped' }; await store.set({ task: TASK }); return; }
+        tip('Mode: Submit installation. Opening the row, Action, Submit Installation…', 'busy', 0, 0.7);
+        const ok = await openVendorAction(c, /^\s*(submit|update) installation\s*$/i);   // an installation already submitted offers Update Installation instead
+        if (!ok) { tip('Mode: Submit installation. The Action menu has neither "Submit Installation" nor "Update Installation" for this application.', 'warn'); }
+        TASK = { ...TASK, stage: ok ? 'opened' : 'stopped' }; await store.set({ task: TASK });
+      } finally { Object.assign(PACE, slow); }
+    } catch (err) { if (!/newer copy/.test(err && err.message)) tip('Mode: ' + esc((err && err.message) || err), 'warn'); } finally { taskBusy = false; }
+  }, 900);
+  // The Submit Installation page: whoever opens it, it is filled. The customer is the one whose application number the page shows.
+  let tile_note = '';
+  const instState = app => { try { return JSON.parse(sessionStorage.getItem(INST_KEY + ':' + app) || '{}'); } catch (e) { return {}; } };
+  const instSave = (app, o) => sessionStorage.setItem(INST_KEY + ':' + app, JSON.stringify(o));
+  setInterval(async () => {
+    if (instBusy || !isOwner() || !/^vendor\./.test(location.host)) return;
+    if (!/#\/signed-in\/(submit|update)-installation/i.test(location.href)) {   // leaving the page ends the visit: the next visit is filled again
+      for (const k of Object.keys(sessionStorage)) if (k.startsWith(INST_KEY + ':')) sessionStorage.removeItem(k);
+      return;
+    }
+    const txt = document.body.innerText || '';
+    const which = /pick from map/i.test(txt) ? 1 : /solar inverter details/i.test(txt) ? 2 : 0;
+    const app = (textOf(document.body).match(NP) || [])[0];
+    if (!which || !app) return;
+    const st = instState(app); if (st.done >= which && st.step >= which) return;   // each step once per application; Retry runs it again
+    if (st.done === which) return;
+    instBusy = true;
+    try {
+      // the customer chosen in the island is the one filled; when none is chosen, the one whose application number the page shows
+      const rec = await recalled();
+      let r = rec ? await ask({ type: 'lookup', cid: rec.cid }) : await ask({ type: 'lookup', app_no: app });
+      if ((!r || !r.ok) && rec) r = await ask({ type: 'lookup', app_no: app });
+      const c = r && r.ok && r.data;
+      if (!c) { instSave(app, { ...st, done: which }); ISL.open = true; ISL.fresh = true; ISL.tiles = []; ISL.steps = []; ISL.pend = null; ISL.actions = { ...(ISL.actions || {}), retry: () => { instSave(app, {}); } };
+        tip(`${app} cannot be matched to a customer in Solara and no customer is chosen. Choose one in the island (change), then press Retry.`, 'warn'); return; }
+      const miss = [!c.values.lat && 'latitude/longitude', !c.values.inverter_make && 'inverter photo (make)', !c.values.inverter_serial && 'inverter serial'].filter(Boolean);
+      if (miss.length) tile_note = `Solara has no ${miss.join(', ')} for ${c.name}: those parts are left for you.`;
+      keep(c.customer_id, c);
+      ISL.cust = { name: c.name, id: c.customer_id }; ISL.open = true; ISL.fresh = true; ISL.pend = null;
+      ISL.actions = { ...(ISL.actions || {}), retry: () => { instSave(app, {}); }, change: () => pick() };
+      instSave(app, { ...st, done: which });   // marked first: a step never loops
+      tip(`Submit Installation, step ${which}: filling for ${esc((c.name || '').split(' ')[0])} now…`, 'busy', 0, 0.05);
+      const slow = { ...PACE }; Object.assign(PACE, { char: 8, step: 160, settle: 450, poll: 50 });   // this page is filled quickly: it starts at once and does not wait between boxes
+      let ok = false;
+      try { ok = which === 1 ? await instStep1(c) : await instStep2(c); } finally { Object.assign(PACE, slow); }
+      instSave(app, { done: which, step: which + (ok ? 1 : 0) });
+      if (ok) tip(which === 1 ? 'Step 1 saved. Waiting for step 2…' : 'Step 2 saved. Steps 3 to 5 (photo, checklist, final submission) are yours.', 'ok');
+      else if (tile_note) tip(tile_note, 'warn');
+    } catch (err) { if (!/newer copy/.test(err && err.message)) tip('Submit Installation: ' + esc((err && err.message) || err), 'warn'); } finally { instBusy = false; }
+  }, 400);
   // single-page portals change screens without reloading; read the page again when they do
   let last = location.href;
   setInterval(() => { if (location.href !== last) { last = location.href; rescanSoon(800); } }, 700);
