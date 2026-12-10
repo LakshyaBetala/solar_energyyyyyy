@@ -6,7 +6,7 @@
 import re, subprocess, sys
 
 SUITES = ["smoke", "ui", "closeout", "milestone1", "k1_complete", "validation", "k1_audit", "milestone2", "milestone3", "milestone4", "quotes", "reading", "owner",
-          "real_labels", "rules", "longevity", "live_mode", "forms"]
+          "real_labels", "rules", "longevity", "live_mode", "forms", "portal_import"]
 total, failed = 0, []
 for s in SUITES:
     out = subprocess.run([sys.executable, f"tests/{s}.py"], capture_output=True, text=True,

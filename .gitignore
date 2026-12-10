@@ -38,4 +38,6 @@ solara.env
 /*.png
 # The client's sample sheets and forms (they hold real customers' details). Never commit them.
 /New folder/
+# PM Surya Ghar's My Applications export: every customer's name, address and consumer number
+/Vendor_My_Applications_List_*.csv
 release/

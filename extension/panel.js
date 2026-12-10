@@ -1991,7 +1991,9 @@
       // pending boxes (the page refused a value, or a list had not loaded): tried again, twice, after a longer wait each time
       for (let round = 1; round <= 2; round++) {
         const bad = plan.filter(q => q.failed && q.el && q.key);
-        const pend = customs.filter(x => x.key && has(c.values[x.key]) && isEmpty(x.el));
+        // only a plain list still without its options is waited for again; one that loaded without Solara's value, or a
+        // custom dropdown (already tried again just above), is the person's to choose: a longer wait cannot change it
+        const pend = customs.filter(x => x.key && has(c.values[x.key]) && isEmpty(x.el) && x.el.tagName === 'SELECT' && x.el.options.length <= 1);
         if (!bad.length && !pend.length) break;
         tip(`${bad.length + pend.length} box(es) are still pending: trying again (round ${round} of 2)…`, 'busy', 0, 0.95);
         await sleep(PACE.settle * round + 600);

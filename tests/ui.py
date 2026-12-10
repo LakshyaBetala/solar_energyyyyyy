@@ -15,7 +15,7 @@ sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
 BASE = "http://127.0.0.1:8900"
 PASS, FAIL = [], []
-MENU = ["today", "reg", "inst", "closeout", "audit", "reports"]
+MENU = ["today", "reg", "inst", "closeout", "import", "audit", "reports"]   # Import from portal: supervisors only
 
 
 def check(name, ok, detail=""):
@@ -61,7 +61,7 @@ async def main():
         # ---- the supervisor's day ----
         await sign_in(pg, "r.deshmukh")
         menu = await pg.locator(".navitem:visible").evaluate_all("els => els.map(e => e.dataset.view)")
-        check("the menu has six places: Today, Registration, Installation, Close-out, Audit Trail, Reports", menu == MENU, ", ".join(menu))
+        check("the supervisor's menu: Today, Registration, Installation, Close-out, Import from portal, Audit Trail, Reports", menu == MENU, ", ".join(menu))
         check("no AI calling, number pool, agent runs or pipeline in the menu",
               not {"calls", "numbers", "run", "docs", "pipeline"} & set(menu))
         check("the day opens on Today", await pg.evaluate("S.view") == "today")

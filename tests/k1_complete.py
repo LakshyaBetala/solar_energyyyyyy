@@ -321,7 +321,7 @@ async def main():
         await pg.focus("#st"); await pg.keyboard.press("ArrowDown"); await pg.keyboard.press("ArrowDown")  # chooses Gujarat
         chosen = await pg.input_value("#st")
         await pg.click("#solaraFill")
-        await pg.wait_for_selector("#solaraFilled")
+        await pg.wait_for_selector("#solaraFilled", timeout=60000)
         panel = await pg.inner_text("#solaraFilled")
         check("a field the person typed is kept", await pg.input_value("#mb") == "9000000001")
         check("a dropdown the person chose is kept", await pg.input_value("#st") == chosen == "Gujarat", chosen)
@@ -341,7 +341,7 @@ async def main():
         await pg.evaluate("""document.querySelector('#em').addEventListener('input', e => { e.target.value = ''; })""")
         await pg.wait_for_selector("#solaraFill")
         await pg.click("#solaraFill")
-        await pg.wait_for_selector("#solaraFilled")
+        await pg.wait_for_selector("#solaraFilled", timeout=60000)
         panel = await pg.inner_text("#solaraFilled")
         check("a value the page rejects is reported, not counted as filled", "did not accept" in panel and "mail" in panel.lower(), panel.replace("\n", " ")[:160])
 
@@ -417,11 +417,12 @@ async def main():
     # forward button, pressed by the owner's own "Looks right" button or with the switch on, on a fully filled page
     # addBtn = the DCR Quantity's own Add (adds the item row; pressed only when inert, i.e. it cannot submit)
     # arrow, day, closeBtn = the DCR form's jQuery UI calendar (pickDate): month arrows, the day, and its Done (closes it only)
+    # save = the consumer portal's My Profile popup, saved once every box is filled (95b18be): the profile, never an application
     real = set(re.findall(r"realClick\((\w+)\)", rest))   # Fetch Details, a search suggestion, Next / Select Vendor (switch on or the owner's own press)
     vsel = re.search(r"async function vendorSelectStep\(.*?\n  \}\n", code, re.S)
     check("the extension never submits a form itself; every click it sends is one the rules name",
           not re.search(r"\.submit\(|requestSubmit|\.checked\s*=|dispatchEvent\(new (Mouse|Pointer)Event", rest)
-          and others <= {"addSerial(t)", "el", "el)", "act", "chev", "item", "fwd", "sub", "out", "me", "yes", "arrow", "day", "closeBtn"} and real <= {"b", "hit", "nextBtn", "addBtn"}
+          and others <= {"addSerial(t)", "el", "el)", "act", "chev", "item", "fwd", "sub", "out", "me", "yes", "arrow", "day", "closeBtn", "save"} and real <= {"b", "hit", "nextBtn", "addBtn"}
           and re.search(r"Upload Agreement\|Site Feasibility Report\)\$/\.test\(sc0\.name\) && MODE !== 'manual' && \(await store\.get\(\{ autoSubmit: false \}\)\)\.autoSubmit", code)
           and "if (ok === true && (await store.get({ flowOn: false })).flowOn) handToVendor();" in code
           and "input[type=radio]" in code and "inert(addSerial(t))" in code

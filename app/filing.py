@@ -156,7 +156,7 @@ def status(cid):
 def backlog(c, d):
     """Installed before Solara: the portal steps were filed by hand and only the MSEDCL close-out is
     left (the client's list shows documents pending for months). Nothing filed through Solara yet."""
-    return (c["stage"] in ("netmeter", "claim", "disbursed") or bool(d.get("msedcl_app_id"))) and         not any(d.get(k) for k in ("sfr_at", "field_at", "installation_at", "dcr_at"))
+    return (c["stage"] in ("netmeter", "claim", "disbursed") or bool(d.get("msedcl_app_id")) or bool(d.get("portal_installed_on"))) and         not any(d.get(k) for k in ("sfr_at", "field_at", "installation_at", "dcr_at"))
 
 
 def summary(cid):

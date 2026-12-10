@@ -24,7 +24,8 @@ const TITLES = {
   numbers: ['Number Pool', 'One dedicated mobile number per registration, held for 90 days.'],
   calls: ['AI Calling', 'Reminder, status and scheduling calls in Marathi, Hindi and English.'],
   audit: ['Audit Trail', 'Who did what, and when. Append-only, written by the server.'],
-  reports: ['Reports', 'How each milestone stands, the owner’s time, backups and people, and the exports.']
+  reports: ['Reports', 'How each milestone stands, the owner’s time, backups and people, and the exports.'],
+  import: ['Import from portal', 'Customers already on PM Surya Ghar: bring in the portal’s own list once, then carry on with them in Solara.']
 };
 
 const S = {
@@ -147,6 +148,7 @@ function counters() {
   $('#tagDocs').textContent = flagged;
   $('#tagDocs').className = 'tag' + (flagged ? ' hot' : '');
   $('#tagAudit').textContent = S.audit.length;
+  const imp = $('.navitem[data-view="import"]'); if (imp) imp.hidden = !can('supervisor');
   $('#tagCo').textContent = S.co.filter(x => !x.uploaded).length;
   $('#tagReg').textContent = S.reg.filter(x => !x.past && x.done < x.total).length;
   $('#tagInst').textContent = (S.inst || []).filter(x => x.done < x.total).length;
@@ -823,7 +825,7 @@ const REG_RULES = {
   lat: { hint: 'Found from the address on the map; type it if wrong', max: 12, mode: 'decimal', check: v => !v ? '' : !/^\d{1,2}(\.\d+)?$/.test(v.trim()) || +v < 6 || +v > 38 ? 'A number inside India, e.g. 18.5679' : '' },
   lng: { hint: 'Found from the address on the map; type it if wrong', max: 12, mode: 'decimal', check: v => !v ? '' : !/^\d{2}(\.\d+)?$/.test(v.trim()) || +v < 68 || +v > 98 ? 'A number inside India, e.g. 73.8567' : '' },
   district: { hint: 'Optional', max: 40, check: v => !v || !/[^\p{L}\p{M} .'-]/u.test(v) ? '' : 'Letters only' },
-  app_no: { hint: 'Copied by the co-pilot; type only if it missed', max: 40, check: v => { v = v.trim().toUpperCase(); return !v ? '' : !/^NP-[A-Z0-9]+-\d{6,}$/.test(v) ? 'Looks like NP-MHSED26-12345678' : /^NP-MHSED/.test(v) && v.split('-').pop().length !== 8 ? 'Ends in 8 digits; check for a missed digit' : ''; } }
+  app_no: { hint: 'Copied by the co-pilot; type only if it missed', max: 40, check: v => { v = v.trim().toUpperCase(); return !v ? '' : !/^NP-[A-Z0-9]+-\d{6,}$/.test(v) ? 'Looks like NP-MHSED26-12345678' : /^NP-MHSED/.test(v) && ![7, 8].includes(v.split('-').pop().length) ? 'Ends in 7 or 8 digits; check for a missed digit' : ''; } }
 };
 const regFieldCheck = inp => {
   const r = REG_RULES[inp.dataset.r || inp.dataset.rule]; if (!r) return true;
@@ -1711,6 +1713,43 @@ function playTranscript(animate) {
 }
 
 /* ------------------------------ audit ------------------------------ */
+/* Customers registered on PM Surya Ghar before Solara: the portal's My Applications list (CSV), previewed, then brought in. */
+VIEWS.import = () => {
+  const p = S.imp, n = k => p ? p[k].length : 0;
+  const chooser = `<label class="btn${p ? ' sm' : ' go'}">${p ? 'Choose another file' : 'Choose the CSV file'}<input type="file" id="impFile" accept=".csv,text/csv" hidden></label>`;
+  const intro = `<div class="card"><div class="ch"><h3>Bring in customers already on PM Surya Ghar</h3></div><div class="cb" style="display:grid;gap:12px">
+    <ol class="impsteps"><li>On PM Surya Ghar, sign in as the vendor, open <b>My Applications</b> and download the list as CSV.</li>
+      <li>Choose that file here. Solara shows who it will add and what it will fill. Nothing is saved until you press Import.</li>
+      <li>Open any customer afterwards to correct or add details, exactly as for customers registered through Solara.</li></ol>
+    <p class="hint">Customers Solara already has keep everything typed for them; only empty details are filled. The portal hides mobile numbers, so add those on the customer’s page.</p>
+    <div class="row" style="gap:10px">${chooser}${p ? `<span class="sub">${esc(S.impName || '')}</span>` : ''}</div></div></div>`;
+  if (!p) return `<div class="grid" style="gap:14px">${intro}</div>`;
+  const rows = (list, what) => list.map(x => `<tr><td class="mono">${esc(x.application_no)}</td><td>${esc(x.name)}</td><td>${esc(x.status)}</td>
+    <td>${x.fills ? `${x.fills} detail${x.fills > 1 ? 's' : ''}` : '<span class="sub">nothing new</span>'}</td>
+    <td>${p.committed && x.id ? `<button class="btn sm" data-goto="inst" data-cid="${esc(x.id)}">Open ${esc(x.id)}</button>` : `<span class="sub">${what}</span>`}</td></tr>`).join('');
+  const table = (title, list, what) => list.length ? `<div class="card"><div class="ch"><h3>${title}</h3><span class="spacer"></span><span class="pill idle">${list.length}</span></div>
+    <div class="tscroll"><table><thead><tr><th>Application no.</th><th>Customer</th><th>Portal says</th><th>Fills</th><th></th></tr></thead><tbody>${rows(list, what)}</tbody></table></div></div>` : '';
+  const head = p.committed
+    ? `<div class="fu ok"><span class="pill ok">done</span><div>Imported: <b>${n('added')}</b> new customer${n('added') === 1 ? '' : 's'} added, <b>${n('updated')}</b> already in Solara brought up to date${n('skipped') ? `, ${n('skipped')} skipped` : ''}. They are on Registration, Installation and Close-out by their stage.</div></div>`
+    : `<div class="fu info" style="grid-template-columns:auto minmax(0,1fr) auto;align-items:center"><span class="pill info">preview</span><div>${p.rows} row${p.rows === 1 ? '' : 's'} in the file: <b>${n('added')}</b> new, <b>${n('updated')}</b> already in Solara${n('skipped') ? `, <b>${n('skipped')}</b> cannot be read` : ''}.</div>
+      <button class="btn go" id="impGo"${n('added') + n('updated') ? '' : ' disabled'}>Import ${n('added') + n('updated')} customer${n('added') + n('updated') === 1 ? '' : 's'}</button></div>`;
+  const skipped = n('skipped') ? `<div class="card"><div class="ch"><h3>Not imported</h3><span class="spacer"></span><span class="pill warn">${n('skipped')}</span></div><div class="cb" style="display:grid;gap:6px">
+    ${p.skipped.map(s => `<div class="fu warn"><span class="pill warn">line ${s.line}</span><div><span class="mono">${esc(s.ref)}</span> · ${esc(s.why)}</div></div>`).join('')}</div></div>` : '';
+  return `<div class="grid" style="gap:14px">${intro}${head}${skipped}${table('New customers', p.added, 'will be added')}${table('Already in Solara', p.updated, 'blanks filled')}</div>`;
+};
+async function impSend(commit) {
+  const f = S.impFile; if (!f) return;
+  const fd = new FormData(); fd.append('file', f);
+  busyBar.on(commit ? 'Importing the customers.' : 'Reading the list.');
+  try {
+    const r = await fetch('/api/import/pmsg?commit=' + (commit ? 'true' : 'false'), { method: 'POST', body: fd }), j = await r.json();
+    if (!r.ok) throw new Error(j.detail || r.statusText);
+    S.imp = j; render();
+    if (commit) { toast(`Imported ${j.added.length + j.updated.length} customers.`); [S.reg, S.co, S.inst] = await Promise.all([api('/registration').catch(() => S.reg), api('/closeout').catch(() => S.co), api('/filing').catch(() => S.inst)]); counters(); }
+  } catch (err) { S.imp = null; render(); toast(err.message, true); }
+  busyBar.off();
+}
+
 VIEWS.audit = () => `<div class="grid" style="gap:14px">
   <div class="card"><div class="ch"><h3>Append-only audit trail</h3><span class="spacer"></span>
     <span class="pill idle mono">${S.audit.length} entries</span>
@@ -1878,6 +1917,7 @@ document.addEventListener('click', e => {
 document.addEventListener('click', async e => {
   const t = e.target.closest('button,a[data-goto]'); if (!t) return;
 
+  if (t.id === 'impGo') return impSend(true);
   if (t.dataset.as) { $('#u').value = t.dataset.as; $('#p').value = 'demo'; return login(t.dataset.as, 'demo'); }
   if (t.dataset.view) { S.view = t.dataset.view; render(); if (S.view === 'docs' && !S.extract) loadExtract(S.docCid); if (S.view === 'reports') loadReports(); if (S.view === 'closeout') loadCo(); if (S.view === 'reg') loadReg(); if (S.view === 'inst') loadInst(); if (S.view === 'today' || S.view === 'pipeline') loadToday(); return; }
 
@@ -2343,6 +2383,7 @@ document.addEventListener('change', async e => {
     } catch (err) { toast(err.message, true); }
     return;
   }
+  if (e.target.id === 'impFile' && e.target.files[0]) { S.impFile = e.target.files[0]; S.impName = S.impFile.name; e.target.value = ''; return impSend(false); }
   if (e.target.id === 'qFile') { const n = $('#qFileName'); if (n) n.textContent = e.target.files[0] ? e.target.files[0].name : 'no file chosen'; return; }
   if (e.target.id === 'quoteOwn' && e.target.files[0]) {
     const fd = new FormData(); fd.append('file', e.target.files[0]);

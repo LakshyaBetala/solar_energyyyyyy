@@ -221,9 +221,9 @@ def app_no(v):
     s = text(v, "application number").strip().upper()
     if not re.match(r"^NP-[A-Z0-9]+-\d{6,}$", s):
         raise ValueError("the application number looks like NP-MHSED26-12345678")
-    # shortcut: every Maharashtra number seen so far has 8 digits; widen if the portal issues 9
-    if s.startswith("NP-MHSED") and len(s.rsplit("-", 1)[1]) != 8:
-        raise ValueError("a Maharashtra application number ends in 8 digits, like NP-MHSED26-12345678; check for a missed digit")
+    # shortcut: Maharashtra numbers seen so far end in 7 digits (older ones, on the portal's own list) or 8; widen if 9 appear
+    if s.startswith("NP-MHSED") and len(s.rsplit("-", 1)[1]) not in (7, 8):
+        raise ValueError("a Maharashtra application number ends in 7 or 8 digits, like NP-MHSED26-12345678; check for a missed digit")
     return s
 
 

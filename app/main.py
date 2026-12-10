@@ -7,7 +7,7 @@ from fastapi.responses import (JSONResponse, StreamingResponse, FileResponse, HT
                                RedirectResponse, Response)
 from fastapi.staticfiles import StaticFiles
 from . import (db, drafts, extract, exports, docs_gen, portal, discom, vault, backup, closeout, esign, valid,
-               msedcl, pmsg, registration, intake, filing, field, tracker, dcr, jansamarth, upkeep, kpi, formats,
+               msedcl, pmsg, registration, intake, filing, field, tracker, dcr, jansamarth, upkeep, kpi, formats, portal_import,
                reset as resetmod)
 from .agent import runner
 from .config import clean, single_owner, HELPER_DIR, DATA, WEB, SHOTS, DOCS, ROLES, HEADLESS_DEFAULT, PORTAL_URL, portals, live, region, is_local
@@ -758,6 +758,15 @@ async def closeout_photo(cid: str, file: UploadFile = File(...), user=Depends(ne
         raise HTTPException(400, "that file is not a photo")
     db.audit(user["username"], user["role"], "Added site photo", cid, f"GPS {lat}, {lng}")
     return {"ok": True, "lat": lat, "lng": lng}
+
+
+@app.post("/api/import/pmsg")
+async def import_pmsg(file: UploadFile = File(...), commit: bool = False, user=Depends(need("supervisor"))):
+    """The vendor's My Applications list from PM Surya Ghar (CSV): preview first, then commit=true brings it in."""
+    try:
+        return portal_import.run(await file.read(), user, commit=commit)
+    except ValueError as ex:
+        raise HTTPException(400, str(ex))
 
 
 @app.get("/api/closeout/{cid}/photo.jpg")

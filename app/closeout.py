@@ -126,6 +126,7 @@ SYSTEM = ("lat", "lng", "photo_taken", "msedcl_uploaded", "msedcl_uploaded_at",
           "installation_at", "install_accepted_at", "paused_at", "paused_by", "paused_reason",
           "approved_sfr", "approved_loan", "approved_dcr", "approved_installation",
           "approved_registration", "approved_msedcl", "photo_source", "agreement_approved_at", "module_count_src",
+          "portal_installed_on", "pmsg_imported_at",   # brought in from the portal's My Applications list (portal_import.py)
           "aadhaar_enc", "bank_account_enc", "bank_account_last4")   # the full Aadhaar and bank account numbers, encrypted (vault.seal); never shown as is
 
 PLANT = ("module_make", "almm_model", "module_wp", "module_count", "inverter_make", "inverter_kw")
