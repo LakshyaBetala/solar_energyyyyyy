@@ -1,4 +1,6 @@
-# Solara — Solar Back Office
+# Solara · Solar project operations
+
+[Application](app/) · [Web interface](web/) · [Documentation](docs/) · [Tests](tests/)
 
 [![tests](https://github.com/LakshyaBetala/solar_energyyyyyy/actions/workflows/tests.yml/badge.svg)](https://github.com/LakshyaBetala/solar_energyyyyyy/actions/workflows/tests.yml)
 
